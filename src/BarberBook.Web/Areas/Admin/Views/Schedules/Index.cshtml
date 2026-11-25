@@ -11,9 +11,9 @@
             <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Configure weekly recurring working hours, shift windows, and days off per barber.</p>
         </div>
         <!-- Barber Picker -->
-        <div class="mt-4 sm:mt-0 flex items-center space-x-2">
-            <label for="barberPicker" class="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 whitespace-nowrap">Barber:</label>
-            <select id="barberPicker" onchange="window.location.href='/admin/schedules?barberId=' + this.value" class="filter-control h-[38px] text-xs font-bold text-slate-900 dark:text-white dark:bg-slate-800 dark:border-slate-700">
+        <div class="mt-4 sm:mt-0 flex items-center gap-2 w-full sm:w-auto min-w-0">
+            <label for="barberPicker" class="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">Barber:</label>
+            <select id="barberPicker" onchange="window.location.href='/admin/schedules?barberId=' + this.value" class="filter-control h-[38px] w-full sm:w-auto max-w-full min-w-0 flex-1 text-xs font-bold text-slate-900 dark:text-white dark:bg-slate-800 dark:border-slate-700">
                 @foreach (var b in Model.Barbers)
                 {
                     <option value="@b.Id" selected="@(b.Id == Model.SelectedBarberId)">@b.DisplayName (@b.FullName)</option>

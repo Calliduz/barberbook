@@ -196,24 +196,75 @@ public class DashboardController : Controller
         var products = await _inventoryService.GetProductsAsync(includeInactive: false);
         var lowStock = products.Where(p => p.IsLowStock).ToList();
 
-        // 9. Visual Analytics & Trends: Past 7 Days Cuts vs Products Sales
+        // 9. Visual Analytics & Trends: Past 7 Days Cuts vs Products Sales (1 batched window instead of 7 sequential passes)
+        var weekStartDate = today.PlusDays(-6);
+        var weekStartUtc = weekStartDate.AtStartOfDayInZone(_zone).ToInstant();
+
+        var past6Appointments = await _dbContext.Appointments
+            .AsNoTracking()
+            .Where(a => a.Status == AppointmentStatus.Completed &&
+                        a.StartsAt >= weekStartUtc &&
+                        a.StartsAt < todayStartUtc)
+            .Select(a => new { a.StartsAt, a.Price })
+            .ToListAsync();
+
+        var past6ProductSales = await _dbContext.ProductSales
+            .AsNoTracking()
+            .Where(s => s.SoldAt >= weekStartUtc && s.SoldAt < todayStartUtc)
+            .ToListAsync();
+        await _dbContext.HydrateProductSalesAsync(past6ProductSales);
+
+        var apptsByDate = past6Appointments
+            .GroupBy(a => a.StartsAt.InZone(_zone).Date)
+            .ToDictionary(g => g.Key, g => (Sales: g.Sum(x => x.Price), Count: g.Count()));
+
+        var salesByDate = past6ProductSales
+            .GroupBy(s => s.SoldAt.InZone(_zone).Date)
+            .ToDictionary(g => g.Key, g => (
+                Total: g.SelectMany(s => s.Items).Sum(i => i.LineTotal),
+                Qty: g.SelectMany(s => s.Items).Sum(i => i.Quantity)
+            ));
+
         var recentDailySales = new List<AdminDashboardDailySalesPointDto>();
         for (int i = 6; i >= 0; i--)
         {
             var dayDate = today.PlusDays(-i);
-            var dayReport = await _reportingService.GetDailySalesAsync(dayDate);
+            decimal svcSales;
+            decimal prodSales;
+            int cutsCount;
+            int prodQty;
+
+            if (i == 0)
+            {
+                svcSales = dailyReport.TotalSales;
+                prodSales = dailyReport.ProductSales.Total;
+                cutsCount = dailyReport.CompletedCount;
+                prodQty = dailyReport.ProductSales.PerProduct.Sum(x => x.Count);
+            }
+            else
+            {
+                var apptBucket = apptsByDate.TryGetValue(dayDate, out var ab) ? ab : (Sales: 0m, Count: 0);
+                var saleBucket = salesByDate.TryGetValue(dayDate, out var sb) ? sb : (Total: 0m, Qty: 0);
+                svcSales = apptBucket.Sales;
+                cutsCount = apptBucket.Count;
+                prodSales = saleBucket.Total;
+                prodQty = saleBucket.Qty;
+            }
+
+            var grandDay = svcSales + prodSales;
             recentDailySales.Add(new AdminDashboardDailySalesPointDto
             {
+                DateIso = dayDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 DateLabel = dayDate.ToString("MMM d", CultureInfo.InvariantCulture),
                 DayName = dayDate.ToString("ddd", CultureInfo.InvariantCulture),
-                ServiceSales = dayReport.TotalSales,
-                ProductSales = dayReport.ProductSales.Total,
-                GrandTotal = dayReport.GrandTotal,
-                FormattedServiceSales = dayReport.FormattedTotalSales,
-                FormattedProductSales = dayReport.ProductSales.FormattedTotal,
-                FormattedGrandTotal = dayReport.FormattedGrandTotal,
-                CompletedCutsCount = dayReport.CompletedCount,
-                ProductItemsSold = dayReport.ProductSales.PerProduct.Sum(x => x.Count)
+                ServiceSales = svcSales,
+                ProductSales = prodSales,
+                GrandTotal = grandDay,
+                FormattedServiceSales = FormattingHelpers.FormatPeso(svcSales),
+                FormattedProductSales = FormattingHelpers.FormatPeso(prodSales),
+                FormattedGrandTotal = FormattingHelpers.FormatPeso(grandDay),
+                CompletedCutsCount = cutsCount,
+                ProductItemsSold = prodQty
             });
         }
 
@@ -437,6 +488,7 @@ public class DashboardController : Controller
     /// Inline Confirm and Reject action from Admin Dashboard
     /// </summary>
     [HttpPost("appointments/{id:int}/status")]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> InlineStatusAction(
         int id,
         [FromForm] string to,

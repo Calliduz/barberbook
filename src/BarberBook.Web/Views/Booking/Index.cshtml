@@ -71,8 +71,8 @@
                      data-name="@svc.Name"
                      data-price="@svc.FormattedPrice"
                      data-duration="@svc.DurationMinutes"
-                     onclick="selectService(@svc.Id, '@svc.Name', '@svc.FormattedPrice', @svc.DurationMinutes)"
-                     onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectService(@svc.Id, '@svc.Name', '@svc.FormattedPrice', @svc.DurationMinutes);}">
+                     onclick="selectServiceFromEl(this)"
+                     onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectServiceFromEl(this);}">
                     <div class="flex justify-between items-start gap-2">
                         <h3 class="text-lg font-serif font-bold text-slate-900 dark:text-white">@svc.Name</h3>
                         <span class="text-amber-800 dark:text-amber-400 font-mono font-bold text-lg whitespace-nowrap">@svc.FormattedPrice</span>
@@ -124,8 +124,8 @@
                      data-id="@barber.Id"
                      data-name="@barber.DisplayName"
                      data-branch-id="@(barber.BranchId?.ToString() ?? "0")"
-                     onclick="selectBarber(@barber.Id, '@barber.DisplayName')"
-                     onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectBarber(@barber.Id, '@barber.DisplayName');}">
+                     onclick="selectBarberFromEl(this)"
+                     onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectBarberFromEl(this);}">
                     <div class="flex items-center gap-4">
                         @{
                             var bPhoto = BarberBook.Web.Common.ImageHelpers.GetBarberImage(barber.DisplayName, barber.PhotoUrl);
@@ -279,7 +279,12 @@
                             <div class="flex items-center gap-2 shrink-0">
                                 <button type="button" onclick="decrementProduct(@prod.Id)" aria-label="Decrease quantity for @prod.Name" class="w-8 h-8 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 font-bold text-base transition-transform">-</button>
                                 <span id="qty-@prod.Id" class="w-6 text-center text-xs font-mono font-bold text-slate-900 dark:text-white">0</span>
-                                <button type="button" onclick="incrementProduct(@prod.Id, @prod.CurrentStock, '@prod.Name', @prod.SellPrice)" aria-label="Increase quantity for @prod.Name" class="w-8 h-8 rounded-xl bg-amber-500 hover:bg-amber-400 flex items-center justify-center text-slate-950 active:scale-95 font-bold text-base shadow-xs transition-all">+</button>
+                                <button type="button"
+                                        data-id="@prod.Id"
+                                        data-max-stock="@prod.CurrentStock"
+                                        data-name="@prod.Name"
+                                        data-price="@prod.SellPrice"
+                                        onclick="incrementProductFromEl(this)" aria-label="Increase quantity for @prod.Name" class="w-8 h-8 rounded-xl bg-amber-500 hover:bg-amber-400 flex items-center justify-center text-slate-950 active:scale-95 font-bold text-base shadow-xs transition-all">+</button>
                             </div>
                         </div>
                     }
@@ -299,7 +304,7 @@
                         <span>Estimated In-Shop Settlement:</span>
                         <span id="settlement-grand-total" class="text-xl font-mono font-black text-amber-800 dark:text-amber-400"></span>
                     </div>
-                    <p class="text-[11px] text-slate-400 mt-1">Cash or in-shop payment settled at reception upon service completion (LM-1). No online charge.</p>
+                    <p class="text-[11px] text-slate-400 mt-1">Cash or in-shop payment settled at reception upon service completion. No online charge.</p>
                 </div>
             </div>
         }
@@ -336,6 +341,15 @@
     };
 
     const selectedProducts = {};
+
+    function incrementProductFromEl(btn) {
+        incrementProduct(
+            parseInt(btn.dataset.id, 10),
+            parseInt(btn.dataset.maxStock, 10),
+            btn.dataset.name || '',
+            parseFloat(btn.dataset.price || '0')
+        );
+    }
 
     function incrementProduct(id, maxStock, name, price) {
         if (!selectedProducts[id]) {
@@ -490,6 +504,15 @@
         window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
+    function selectServiceFromEl(card) {
+        selectService(
+            parseInt(card.dataset.id, 10),
+            card.dataset.name || '',
+            card.dataset.price || '',
+            parseInt(card.dataset.duration || '0', 10)
+        );
+    }
+
     function selectService(id, name, price, duration) {
         state.serviceId = id;
         state.serviceName = name;
@@ -504,6 +527,13 @@
         if (chosen) highlightCard(chosen, 'service');
 
         goToStep(2);
+    }
+
+    function selectBarberFromEl(card) {
+        selectBarber(
+            parseInt(card.dataset.id, 10),
+            card.dataset.name || ''
+        );
     }
 
     function selectBarber(id, name) {

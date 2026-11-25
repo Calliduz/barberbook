@@ -60,6 +60,7 @@ public class AdminDashboardViewModel
 
 public class AdminDashboardDailySalesPointDto
 {
+    public string DateIso { get; set; } = string.Empty;
     public string DateLabel { get; set; } = string.Empty;
     public string DayName { get; set; } = string.Empty;
     public decimal ServiceSales { get; set; }

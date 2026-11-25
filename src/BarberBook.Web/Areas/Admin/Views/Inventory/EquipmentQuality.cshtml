@@ -145,7 +145,11 @@
                                             ✓ Pass Inspection
                                         </button>
                                     </form>
-                                    <button onclick="openQualityInspectModal(@o.Id, '@o.Name', '@o.AssetTag')"
+                                    <button type="button"
+                                            data-id="@o.Id"
+                                            data-name="@o.Name"
+                                            data-tag="@o.AssetTag"
+                                            onclick="openQualityInspectModal(this.dataset.id, this.dataset.name, this.dataset.tag)"
                                             class="py-1 px-3 rounded-lg text-xs font-bold bg-amber-500 text-slate-950 hover:bg-amber-400 transition active:scale-95 shadow-xs">
                                         Log Details
                                     </button>
@@ -193,7 +197,11 @@
                                 </td>
                                 <td class="py-3 px-4 text-center text-xs">@p.Status</td>
                                 <td class="py-3 px-4 text-right whitespace-nowrap">
-                                    <button onclick="openQualityInspectModal(@p.Id, '@p.Name', '@p.AssetTag')"
+                                    <button type="button"
+                                            data-id="@p.Id"
+                                            data-name="@p.Name"
+                                            data-tag="@p.AssetTag"
+                                            onclick="openQualityInspectModal(this.dataset.id, this.dataset.name, this.dataset.tag)"
                                             class="py-1 px-3 rounded-lg text-xs font-bold bg-amber-500 text-slate-950 hover:bg-amber-400 transition active:scale-95 shadow-xs">
                                         Update Condition
                                     </button>

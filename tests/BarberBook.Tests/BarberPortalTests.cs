@@ -49,6 +49,16 @@ public class BarberPortalTests : IClassFixture<WebApplicationFactory<Program>>
         return client;
     }
 
+    private static async Task<string> GetAntiForgeryTokenAsync(HttpClient client, string pageUrl)
+    {
+        var html = await client.GetStringAsync(pageUrl);
+        var match = System.Text.RegularExpressions.Regex.Match(
+            html,
+            @"name=""__RequestVerificationToken""[^>]*value=""([^""]+)""");
+        match.Success.Should().BeTrue($"Page {pageUrl} must render an anti-forgery token");
+        return match.Groups[1].Value;
+    }
+
     [Fact]
     public async Task LogoutEndpoint_SupportsGetAndPost_NeverReturns405()
     {
@@ -173,8 +183,10 @@ public class BarberPortalTests : IClassFixture<WebApplicationFactory<Program>>
         var app = await CreateIsolatedAppointmentAsync(AppointmentStatus.Pending, barberId: 1);
 
         // 3. Ramon confirms own appointment (pending -> confirmed)
+        var csrfToken = await GetAntiForgeryTokenAsync(barberClient, "/barber/appointments");
         var confirmForm = new FormUrlEncodedContent(new[]
         {
+            new KeyValuePair<string, string>("__RequestVerificationToken", csrfToken),
             new KeyValuePair<string, string>("to", "confirmed")
         });
         var confirmResponse = await barberClient.PostAsync($"/barber/appointments/{app.Id}/status", confirmForm);
@@ -200,8 +212,10 @@ public class BarberPortalTests : IClassFixture<WebApplicationFactory<Program>>
         var ramonApp = await CreateIsolatedAppointmentAsync(AppointmentStatus.Pending, barberId: 1);
 
         // Dennis tries to confirm Ramon's appointment
+        var csrfToken = await GetAntiForgeryTokenAsync(dennisClient, "/barber/appointments");
         var confirmForm = new FormUrlEncodedContent(new[]
         {
+            new KeyValuePair<string, string>("__RequestVerificationToken", csrfToken),
             new KeyValuePair<string, string>("to", "confirmed")
         });
         var response = await dennisClient.PostAsync($"/barber/appointments/{ramonApp.Id}/status", confirmForm);
@@ -229,9 +243,11 @@ public class BarberPortalTests : IClassFixture<WebApplicationFactory<Program>>
         html.Should().Contain("Availability & Days Off");
 
         // 2. Add day off
+        var csrfToken = await GetAntiForgeryTokenAsync(barberClient, "/barber/availability");
         var targetDate = DateTime.UtcNow.AddDays(20).ToString("yyyy-MM-dd");
         var form = new FormUrlEncodedContent(new[]
         {
+            new KeyValuePair<string, string>("__RequestVerificationToken", csrfToken),
             new KeyValuePair<string, string>("date", targetDate),
             new KeyValuePair<string, string>("reason", "Personal Workshop")
         });
@@ -288,6 +304,35 @@ public class BarberPortalTests : IClassFixture<WebApplicationFactory<Program>>
         await EnsureSeededAsync();
         var ramonClient = await CreateAuthenticatedClientAsync("ramon@barberbook.local", DemoPassword);
 
+        // Ensure Ramon (BarberId = 1) actively holds Equipment Id = 1 even if prior E2E runs returned it to storage
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<BarberBookDbContext>();
+            var eq1 = await db.Equipment.FirstOrDefaultAsync(e => e.Id == 1);
+            if (eq1 != null)
+            {
+                var activeAssignments = await db.EquipmentAssignments
+                    .Where(a => a.EquipmentId == 1 && a.ReturnedAt == null)
+                    .ToListAsync();
+                var nowInstant = SystemClock.Instance.GetCurrentInstant();
+                foreach (var a in activeAssignments.Where(a => a.BarberId != 1))
+                {
+                    a.ReturnedAt = nowInstant;
+                }
+                if (!activeAssignments.Any(a => a.BarberId == 1))
+                {
+                    db.EquipmentAssignments.Add(new EquipmentAssignment
+                    {
+                        EquipmentId = 1,
+                        BarberId = 1,
+                        AssignedAt = nowInstant,
+                        Notes = "Restored assignment for barber workstation inspection test"
+                    });
+                }
+                await db.SaveChangesAsync();
+            }
+        }
+
         // 1. GET equipment view
         var getResponse = await ramonClient.GetAsync("/barber/equipment");
         getResponse.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -296,8 +341,10 @@ public class BarberPortalTests : IClassFixture<WebApplicationFactory<Program>>
         html.Should().Contain("Cordless Senior Clipper"); // Assigned to Ramon (EQ-001)
 
         // 2. Post inspection log for Ramon's tool (Id = 1)
+        var csrfToken = await GetAntiForgeryTokenAsync(ramonClient, "/barber/equipment");
         var inspectForm = new FormUrlEncodedContent(new[]
         {
+            new KeyValuePair<string, string>("__RequestVerificationToken", csrfToken),
             new KeyValuePair<string, string>("condition", "Good"),
             new KeyValuePair<string, string>("notes", "Oiled, cleaned, zero-gapped for shift")
         });
@@ -305,10 +352,21 @@ public class BarberPortalTests : IClassFixture<WebApplicationFactory<Program>>
         var postResponse = await ramonClient.PostAsync("/barber/equipment/1/inspect", inspectForm);
         postResponse.StatusCode.Should().Be(HttpStatusCode.Redirect);
 
+        // 3. Invalid condition string must be rejected rather than silently saved as Good
+        var invalidForm = new FormUrlEncodedContent(new[]
+        {
+            new KeyValuePair<string, string>("__RequestVerificationToken", csrfToken),
+            new KeyValuePair<string, string>("condition", "Needs Maintenance"),
+            new KeyValuePair<string, string>("notes", "Should reject invalid condition")
+        });
+        var invalidRes = await ramonClient.PostAsync("/barber/equipment/1/inspect", invalidForm);
+        invalidRes.StatusCode.Should().Be(HttpStatusCode.Redirect);
+
         // Re-read equipment view
         var updatedResponse = await ramonClient.GetAsync("/barber/equipment");
         var updatedHtml = await updatedResponse.Content.ReadAsStringAsync();
         updatedHtml.Should().Contain("Oiled, cleaned, zero-gapped for shift");
+        updatedHtml.Should().NotContain("Should reject invalid condition");
     }
 
     [Fact]
@@ -442,8 +500,10 @@ public class BarberPortalTests : IClassFixture<WebApplicationFactory<Program>>
         beforeBody.Should().NotContain("\"slots\":[]");
 
         // 2. Ramon schedules a day off for that date
+        var csrfToken = await GetAntiForgeryTokenAsync(ramonClient, "/barber/availability");
         var form = new FormUrlEncodedContent(new[]
         {
+            new KeyValuePair<string, string>("__RequestVerificationToken", csrfToken),
             new KeyValuePair<string, string>("date", dateString),
             new KeyValuePair<string, string>("reason", "Vacation Master Cut")
         });

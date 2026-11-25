@@ -22,6 +22,10 @@ public class DatabaseConstraintAndSeedFeedTests : IAsyncLifetime
     private readonly ServiceProvider _serviceProvider;
     private readonly BarberBookDbContext _context;
     private static readonly DateTimeZone ManilaZone = DateTimeZoneProviders.Tzdb["Asia/Manila"];
+    private static readonly string SharedMongoUri =
+        Environment.GetEnvironmentVariable("MONGODB_URI")
+        ?? "mongodb+srv://cabunocjoshlisteristuris_db_user:QtjA8IW2dDSZkdVF@cluster0.ivvillv.mongodb.net/?appName=Cluster0";
+    private static readonly MongoClient SharedClient = new MongoClient(SharedMongoUri);
 
     public DatabaseConstraintAndSeedFeedTests()
     {
@@ -30,7 +34,7 @@ public class DatabaseConstraintAndSeedFeedTests : IAsyncLifetime
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:MongoConnection"] = "mongodb+srv://cabunocjoshlisteristuris_db_user:QtjA8IW2dDSZkdVF@cluster0.ivvillv.mongodb.net/?appName=Cluster0",
+                ["ConnectionStrings:MongoConnection"] = SharedMongoUri,
                 ["ConnectionStrings:DatabaseName"] = "barberbook",
                 ["Admin:Email"] = "admin@barberbook.local",
                 ["Admin:Password"] = "Admin@BarberBook2026!",
@@ -41,14 +45,10 @@ public class DatabaseConstraintAndSeedFeedTests : IAsyncLifetime
         services.AddSingleton<IConfiguration>(configuration);
         services.AddLogging(builder => builder.AddConsole().SetMinimumLevel(LogLevel.Warning));
 
-        var mongoUri = configuration.GetConnectionString("MongoConnection")
-            ?? Environment.GetEnvironmentVariable("MONGODB_URI")
-            ?? "mongodb+srv://cabunocjoshlisteristuris_db_user:QtjA8IW2dDSZkdVF@cluster0.ivvillv.mongodb.net/?appName=Cluster0";
-        var client = new MongoClient(mongoUri);
-
         services.AddDbContext<BarberBookDbContext>(options =>
         {
-            options.UseMongoDB(client, "barberbook");
+            options.UseMongoDB(SharedClient, "barberbook")
+                .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.ManyServiceProvidersCreatedWarning));
         });
 
         services.AddIdentity<ApplicationUser, IdentityRole<int>>()

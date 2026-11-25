@@ -52,6 +52,16 @@ public class AdminDashboardHomeTests : IClassFixture<WebApplicationFactory<Progr
         return client;
     }
 
+    private static async Task<string> GetAntiForgeryTokenAsync(HttpClient client, string pageUrl)
+    {
+        var html = await client.GetStringAsync(pageUrl);
+        var match = System.Text.RegularExpressions.Regex.Match(
+            html,
+            @"name=""__RequestVerificationToken""[^>]*value=""([^""]+)""");
+        match.Success.Should().BeTrue($"Page {pageUrl} must render an anti-forgery token");
+        return match.Groups[1].Value;
+    }
+
     [Fact]
     public async Task AF1_OB4_T20_AdminDashboard_ReturnsExpectedMetricsAndHtmlView()
     {
@@ -188,9 +198,11 @@ public class AdminDashboardHomeTests : IClassFixture<WebApplicationFactory<Progr
         var pendingApp = await CreateIsolatedAppointmentAsync(AppointmentStatus.Pending, barberId: 1);
         int appointmentId = pendingApp.Id;
 
-        // Inline Confirm via POST /admin/appointments/{id}/status
+        // Inline Confirm via POST /admin/appointments/{id}/status (with AntiForgery token)
+        var csrfToken = await GetAntiForgeryTokenAsync(adminClient, "/admin");
         var confirmForm = new FormUrlEncodedContent(new[]
         {
+            new KeyValuePair<string, string>("__RequestVerificationToken", csrfToken),
             new KeyValuePair<string, string>("to", "confirmed"),
             new KeyValuePair<string, string>("note", "Confirmed from test")
         });

@@ -44,13 +44,13 @@
         <!-- Animated Barber Pole Ribbon Divider -->
         <div class="barber-pole-divider"></div>
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex items-center justify-between h-18 py-3">
-                <div class="flex items-center space-x-6 lg:space-x-8">
+            <div class="flex items-center justify-between h-18 py-3 gap-2">
+                <div class="flex items-center space-x-3 xl:space-x-5 min-w-0">
                     <!-- Brand with Spinning Barber Pole Icon -->
-                    <a href="/barber" class="flex items-center space-x-3 group">
-                        <div class="barber-pole-icon shadow-lg group-hover:scale-105 transition-transform"></div>
+                    <a href="/barber" class="flex items-center space-x-2.5 group shrink-0">
+                        <div class="barber-pole-icon shadow-lg group-hover:scale-105 transition-transform shrink-0"></div>
                         <div class="flex flex-col">
-                            <span class="text-2xl font-serif font-black tracking-tight text-brand-400 group-hover:text-brand-300 transition-colors">
+                            <span class="text-xl sm:text-2xl font-serif font-black tracking-tight text-brand-400 group-hover:text-brand-300 transition-colors">
                                 Barber<span class="text-white font-sans font-extrabold">Book</span>
                             </span>
                             <span class="text-[9px] uppercase tracking-widest text-brand-400/80 font-bold -mt-1 flex items-center gap-1">
@@ -64,32 +64,32 @@
                     @{
                         var currentPath = Context.Request.Path.Value?.ToLowerInvariant() ?? "";
                     }
-                    <nav class="hidden xl:flex space-x-1 items-center whitespace-nowrap">
-                        <a href="/barber" class="px-3 py-2 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath == "/barber" ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
+                    <nav class="hidden xl:flex space-x-0.5 items-center whitespace-nowrap">
+                        <a href="/barber" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath == "/barber" ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
                             Dashboard
                         </a>
-                        <a href="/barber/schedule" class="px-3 py-2 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/schedule") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
+                        <a href="/barber/schedule" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/schedule") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
                             My Schedule
                         </a>
-                        <a href="/barber/appointments" class="px-3 py-2 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/appointments") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
+                        <a href="/barber/appointments" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/appointments") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
                             Appointments
                         </a>
-                        <a href="/barber/availability" class="px-3 py-2 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/availability") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
+                        <a href="/barber/availability" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/availability") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
                             Availability & Days Off
                         </a>
-                        <a href="/barber/transactions" class="px-3 py-2 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/transactions") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
+                        <a href="/barber/transactions" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/transactions") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
                             My Transactions
                         </a>
-                        <a href="/barber/account" class="px-3 py-2 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/account") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
+                        <a href="/barber/account" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/account") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
                             Account
                         </a>
-                        <a href="/barber/equipment" class="px-3 py-2 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/equipment") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
+                        <a href="/barber/equipment" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/equipment") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
                             My Equipment
                         </a>
                     </nav>
                 </div>
 
-                <div class="flex items-center space-x-2 sm:space-x-3">
+                <div class="flex items-center space-x-1.5 sm:space-x-2 shrink-0">
                     <!-- Global Command Palette Search Button -->
                     <button type="button" onclick="openCommandPalette()"
                             class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700/60 transition"
@@ -143,42 +143,6 @@
             </form>
         </div>
     </header>
-
-    @if (TempData["SuccessMessage"] != null)
-    {
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-4">
-            <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-semibold flex items-center shadow-sm">
-                <svg class="h-5 w-5 text-emerald-500 mr-2 shrink-0" fill="currentColor" viewBox="0 0 20 20">
-                    <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.857-9.809a.75.75 0 00-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 10-1.06 1.061l2.5 2.5a.75.75 0 001.137-.089l4-5.5z" clip-rule="evenodd" />
-                </svg>
-                <span>@TempData["SuccessMessage"]</span>
-            </div>
-        </div>
-    }
-
-    @if (TempData["WarningMessage"] != null)
-    {
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-4">
-            <div class="p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-sm font-semibold flex items-center shadow-sm">
-                <svg class="h-5 w-5 text-amber-600 mr-2 shrink-0" fill="currentColor" viewBox="0 0 20 20">
-                    <path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 5zm0 9a1 1 0 100-2 1 1 0 000 2z" clip-rule="evenodd" />
-                </svg>
-                <span>@TempData["WarningMessage"]</span>
-            </div>
-        </div>
-    }
-
-    @if (TempData["ErrorMessage"] != null)
-    {
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-4">
-            <div class="p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm font-semibold flex items-center shadow-sm">
-                <svg class="h-5 w-5 text-red-500 mr-2 shrink-0" fill="currentColor" viewBox="0 0 20 20">
-                    <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd" />
-                </svg>
-                <span>@TempData["ErrorMessage"]</span>
-            </div>
-        </div>
-    }
 
     <main id="main-content" class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
         @RenderBody()

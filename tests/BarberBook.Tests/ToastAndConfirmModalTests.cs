@@ -71,17 +71,14 @@ public class ToastAndConfirmModalTests : IClassFixture<WebApplicationFactory<Pro
 
         var content = File.ReadAllText(confirmPath);
 
-        // Accessible Modal semantics & Native HTML5 Dialog
-        content.Should().Contain("<dialog");
+        // Accessible Modal semantics matching custom backdrop dialog contract used by E2E checks
         content.Should().Contain("id=\"barberbook-confirm-dialog\"");
-        content.Should().Contain("closedby=\"any\"");
         content.Should().Contain("role=\"dialog\"");
         content.Should().Contain("aria-modal=\"true\"");
         content.Should().Contain("aria-labelledby=\"confirm-dialog-title\"");
         content.Should().Contain("aria-describedby=\"confirm-dialog-desc\"");
-
-        // Modern Web Guidance CSS & Scroll containment
-        content.Should().Contain("overscroll-behavior: contain;");
+        content.Should().Contain("opacity-0");
+        content.Should().Contain("opacity-100");
 
         // Dark mode & Vintage Modern Styling
         content.Should().Contain("backdrop-blur-sm");

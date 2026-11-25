@@ -62,7 +62,7 @@
                 <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 flex flex-wrap items-center gap-2">
                     <span class="inline-flex items-center gap-1">
                         <span>Email: <strong class="text-slate-800 dark:text-slate-200">@Model.Email</strong></span>
-                        <button type="button" class="copy-btn active:scale-95" onclick="copyToClipboard('@Model.Email', this)" title="Copy email address" aria-label="Copy email address">
+                        <button type="button" class="copy-btn active:scale-95" data-copy="@Model.Email" onclick="copyToClipboard(this.dataset.copy, this)" title="Copy email address" aria-label="Copy email address">
                             <svg class="w-3.5 h-3.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
                         </button>
                     </span>
@@ -71,7 +71,7 @@
                         <span>Phone: <strong class="text-slate-800 dark:text-slate-200">@(string.IsNullOrWhiteSpace(Model.Phone) ? "Not provided" : Model.Phone)</strong></span>
                         @if (!string.IsNullOrWhiteSpace(Model.Phone))
                         {
-                            <button type="button" class="copy-btn active:scale-95" onclick="copyToClipboard('@Model.Phone', this)" title="Copy phone number" aria-label="Copy phone number">
+                            <button type="button" class="copy-btn active:scale-95" data-copy="@Model.Phone" onclick="copyToClipboard(this.dataset.copy, this)" title="Copy phone number" aria-label="Copy phone number">
                                 <svg class="w-3.5 h-3.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
                             </button>
                         }
@@ -118,8 +118,8 @@
 
     <!-- Tab Bar -->
     <div class="border-b border-slate-200 dark:border-slate-800">
-        <nav class="flex space-x-6 text-xs font-bold">
-            <button type="button" onclick="switchTab('profile')" id="tabBtn-profile" class="tab-button pb-3 border-b-2 transition flex items-center gap-2 active:scale-95 @(Model.ActiveTab == "profile" ? "border-amber-500 text-amber-800 dark:text-amber-400" : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200")">
+        <nav class="flex space-x-6 text-xs font-bold overflow-x-auto whitespace-nowrap max-w-full">
+            <button type="button" onclick="switchTab('profile')" id="tabBtn-profile" class="tab-button whitespace-nowrap shrink-0 pb-3 border-b-2 transition flex items-center gap-2 active:scale-95 @(Model.ActiveTab == "profile" ? "border-amber-500 text-amber-800 dark:text-amber-400" : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200")">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" /></svg>
                 <span>Edit Profile</span>
             </button>

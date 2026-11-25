@@ -333,6 +333,7 @@ public class DashboardController : Controller
     }
 
     [HttpPost("appointments/{id:int}/status")]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> UpdateStatus(
         [FromRoute] int id,
         [FromForm] string to,
@@ -426,6 +427,7 @@ public class DashboardController : Controller
     }
 
     [HttpPost("availability/working-hours")]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> UpdateWorkingHours([FromForm] List<BarberWorkingHoursItemViewModel> hours)
     {
         var barber = await GetCurrentBarberAsync();
@@ -465,6 +467,7 @@ public class DashboardController : Controller
     }
 
     [HttpPost("availability/days-off")]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> AddDayOff([FromForm] string date, [FromForm] string? reason = null)
     {
         var barber = await GetCurrentBarberAsync();
@@ -526,6 +529,7 @@ public class DashboardController : Controller
     }
 
     [HttpPost("availability/days-off/{id:int}/delete")]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> DeleteDayOff(int id)
     {
         var barber = await GetCurrentBarberAsync();
@@ -661,6 +665,7 @@ public class DashboardController : Controller
     }
 
     [HttpPost("equipment/{id:int}/inspect")]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> InspectEquipment(
         [FromRoute] int id,
         [FromForm] string condition,
@@ -669,9 +674,12 @@ public class DashboardController : Controller
         var barber = await GetCurrentBarberAsync();
         if (barber == null) return Forbid();
 
-        if (!Enum.TryParse<EquipmentCondition>(condition, true, out var condEnum))
+        if (string.IsNullOrWhiteSpace(condition) ||
+            !Enum.TryParse<EquipmentCondition>(condition.Trim(), true, out var condEnum) ||
+            !Enum.IsDefined(typeof(EquipmentCondition), condEnum))
         {
-            condEnum = EquipmentCondition.Good;
+            TempData["ErrorMessage"] = "Invalid equipment condition selected.";
+            return RedirectToAction(nameof(Equipment));
         }
 
         var userId = User.GetUserId();

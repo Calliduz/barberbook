@@ -82,46 +82,52 @@ public class ReportsController : Controller
             parsedEnd = eDate;
         }
 
-        // Dropdowns for Barbers and Customers
-        var barbers = await _dbContext.Barbers
-            .AsNoTracking()
-            .OrderBy(b => b.DisplayName)
-            .ToListAsync();
+        var normalizedTab = string.IsNullOrWhiteSpace(tab) ? "daily" : tab.Trim().ToLowerInvariant();
+        if (normalizedTab is not ("daily" or "weekly" or "monthly" or "yearly" or "customers" or "barbers"))
+        {
+            normalizedTab = "daily";
+        }
 
-        var customers = await _dbContext.Users
-            .AsNoTracking()
-            .Where(u => u.Role == UserRole.Customer)
-            .OrderBy(u => u.FullName)
-            .ToListAsync();
+        // Load dropdown lists only on tabs that render customer/barber pickers
+        var barbers = normalizedTab == "barbers"
+            ? await _dbContext.Barbers.AsNoTracking().OrderBy(b => b.DisplayName).ToListAsync()
+            : new List<BarberBook.Data.Entities.Barber>();
+
+        var customers = normalizedTab == "customers"
+            ? await _dbContext.Users.AsNoTracking().Where(u => u.Role == UserRole.Customer).OrderBy(u => u.FullName).ToListAsync()
+            : new List<BarberBook.Data.Entities.ApplicationUser>();
 
         var effectiveCustomerId = customerId ?? customers.FirstOrDefault()?.Id ?? 0;
         var effectiveBarberId = barberId ?? barbers.FirstOrDefault()?.Id ?? 0;
 
-        // 1. Daily Sales
-        var dailyReport = await _reportingService.GetDailySalesAsync(selectedDate);
+        // Compute only the active tab's report so switch latency stays low (RP-1..RP-4)
+        var dailyReport = normalizedTab == "daily"
+            ? await _reportingService.GetDailySalesAsync(selectedDate)
+            : new DailySalesReportDto();
 
-        // 2. Weekly Sales
-        var weeklyReport = await _reportingService.GetWeeklySalesAsync(selectedWeekDate);
+        var weeklyReport = normalizedTab == "weekly"
+            ? await _reportingService.GetWeeklySalesAsync(selectedWeekDate)
+            : new WeeklySalesReportDto();
 
-        // 3. Monthly Sales
-        var monthlyReport = await _reportingService.GetMonthlySalesAsync(selectedYear, selectedMonth);
+        var monthlyReport = normalizedTab == "monthly"
+            ? await _reportingService.GetMonthlySalesAsync(selectedYear, selectedMonth)
+            : new MonthlySalesReportDto();
 
-        // 4. Yearly Sales
-        var yearlyReport = await _reportingService.GetYearlySalesAsync(selectedYear);
+        var yearlyReport = normalizedTab == "yearly"
+            ? await _reportingService.GetYearlySalesAsync(selectedYear)
+            : new YearlySalesReportDto();
 
-        // 5. Customer Transactions
-        var customerReport = effectiveCustomerId > 0
+        var customerReport = normalizedTab == "customers" && effectiveCustomerId > 0
             ? await _reportingService.GetCustomerTransactionsAsync(effectiveCustomerId, parsedStart, parsedEnd)
             : new CustomerTransactionsReportDto();
 
-        // 6. Barber Transactions
-        var barberReport = effectiveBarberId > 0
+        var barberReport = normalizedTab == "barbers" && effectiveBarberId > 0
             ? await _reportingService.GetBarberTransactionsAsync(effectiveBarberId, parsedStart, parsedEnd)
             : new BarberTransactionsReportDto();
 
         var model = new AdminReportsViewModel
         {
-            ActiveTab = tab.ToLowerInvariant(),
+            ActiveTab = normalizedTab,
             SelectedDateString = selectedDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             SelectedDateFormatted = selectedDate.ToString("MMMM d, yyyy", CultureInfo.InvariantCulture),
             SelectedWeekDateString = selectedWeekDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),

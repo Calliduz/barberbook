@@ -174,13 +174,27 @@
                             </td>
                             <td class="py-3.5 pl-3 pr-6 text-right whitespace-nowrap">
                                 <div class="inline-flex items-center gap-1.5 justify-end">
-                                    <button type="button" onclick="openStaffModal(@branch.Id, '@Html.Raw(Html.Encode(branch.Name))')" class="inline-flex items-center h-7 px-2.5 rounded-lg text-xs font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 border border-indigo-200 dark:border-indigo-800/60 transition active:scale-95 shadow-2xs">
+                                    <button type="button"
+                                            data-id="@branch.Id"
+                                            data-name="@branch.Name"
+                                            onclick="openStaffFromEl(this)" class="inline-flex items-center h-7 px-2.5 rounded-lg text-xs font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 border border-indigo-200 dark:border-indigo-800/60 transition active:scale-95 shadow-2xs">
                                         Arrange Barbers
                                     </button>
-                                    <button type="button" onclick="openEditModal(@branch.Id, '@Html.Raw(Html.Encode(branch.Name))', '@Html.Raw(Html.Encode(branch.Address))', '@Html.Raw(Html.Encode(branch.PhoneNumber ?? ""))', '@branch.OpeningTime', '@branch.ClosingTime')" class="inline-flex items-center h-7 px-2.5 rounded-lg text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800/60 transition active:scale-95 shadow-2xs">
+                                    <button type="button"
+                                            data-id="@branch.Id"
+                                            data-name="@branch.Name"
+                                            data-address="@branch.Address"
+                                            data-phone="@(branch.PhoneNumber ?? "")"
+                                            data-open-time="@branch.OpeningTime"
+                                            data-close-time="@branch.ClosingTime"
+                                            onclick="openEditFromEl(this)" class="inline-flex items-center h-7 px-2.5 rounded-lg text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800/60 transition active:scale-95 shadow-2xs">
                                         Edit
                                     </button>
-                                    <button type="button" onclick="confirmToggleStatus(@branch.Id, '@Html.Raw(Html.Encode(branch.Name))', @(branch.IsActive ? "true" : "false"))" class="inline-flex items-center h-7 px-2.5 rounded-lg text-xs font-bold @(branch.IsActive ? "text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800/60" : "text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800/60") transition active:scale-95 shadow-2xs">
+                                    <button type="button"
+                                            data-id="@branch.Id"
+                                            data-name="@branch.Name"
+                                            data-active="@(branch.IsActive ? "true" : "false")"
+                                            onclick="confirmToggleFromEl(this)" class="inline-flex items-center h-7 px-2.5 rounded-lg text-xs font-bold @(branch.IsActive ? "text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800/60" : "text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800/60") transition active:scale-95 shadow-2xs">
                                         @(branch.IsActive ? "Deactivate" : "Activate")
                                     </button>
                                 </div>
@@ -244,13 +258,27 @@
                     </div>
 
                     <div class="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2 text-xs flex-wrap">
-                        <button type="button" onclick="openStaffModal(@branch.Id, '@Html.Raw(Html.Encode(branch.Name))')" class="px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-900 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60 font-bold hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition active:scale-95">
+                        <button type="button"
+                                data-id="@branch.Id"
+                                data-name="@branch.Name"
+                                onclick="openStaffFromEl(this)" class="px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-900 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60 font-bold hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition active:scale-95">
                             Arrange Barbers
                         </button>
-                        <button type="button" onclick="openEditModal(@branch.Id, '@Html.Raw(Html.Encode(branch.Name))', '@Html.Raw(Html.Encode(branch.Address))', '@Html.Raw(Html.Encode(branch.PhoneNumber ?? ""))', '@branch.OpeningTime', '@branch.ClosingTime')" class="px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 font-bold hover:bg-amber-100 dark:hover:bg-amber-900/60 transition active:scale-95">
+                        <button type="button"
+                                data-id="@branch.Id"
+                                data-name="@branch.Name"
+                                data-address="@branch.Address"
+                                data-phone="@(branch.PhoneNumber ?? "")"
+                                data-open-time="@branch.OpeningTime"
+                                data-close-time="@branch.ClosingTime"
+                                onclick="openEditFromEl(this)" class="px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 font-bold hover:bg-amber-100 dark:hover:bg-amber-900/60 transition active:scale-95">
                             Edit
                         </button>
-                        <button type="button" onclick="confirmToggleStatus(@branch.Id, '@Html.Raw(Html.Encode(branch.Name))', @(branch.IsActive ? "true" : "false"))" class="px-3 py-1.5 rounded-lg @(branch.IsActive ? "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60" : "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60") font-bold transition active:scale-95">
+                        <button type="button"
+                                data-id="@branch.Id"
+                                data-name="@branch.Name"
+                                data-active="@(branch.IsActive ? "true" : "false")"
+                                onclick="confirmToggleFromEl(this)" class="px-3 py-1.5 rounded-lg @(branch.IsActive ? "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60" : "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60") font-bold transition active:scale-95">
                             @(branch.IsActive ? "Deactivate" : "Activate")
                         </button>
                     </div>
@@ -420,6 +448,29 @@
 </dialog>
 
 <script>
+    function escapeBranchHtml(str) {
+        return String(str ?? '').replace(/[&<>"']/g, s => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[s]));
+    }
+
+    function openStaffFromEl(btn) {
+        openStaffModal(parseInt(btn.dataset.id, 10), btn.dataset.name || '');
+    }
+
+    function openEditFromEl(btn) {
+        openEditModal(
+            parseInt(btn.dataset.id, 10),
+            btn.dataset.name || '',
+            btn.dataset.address || '',
+            btn.dataset.phone || '',
+            btn.dataset.openTime || '',
+            btn.dataset.closeTime || ''
+        );
+    }
+
+    function confirmToggleFromEl(btn) {
+        confirmToggleStatus(parseInt(btn.dataset.id, 10), btn.dataset.name || '', btn.dataset.active === 'true');
+    }
+
     async function openStaffModal(id, branchName) {
         document.getElementById('staffModalTitle').innerText = 'Arrange Barbers — ' + branchName;
         document.getElementById('staffModalForm').action = '/admin/branches/' + id + '/assign-barbers';
@@ -455,15 +506,15 @@
                 label.className = 'flex items-center justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-amber-500/60 hover:bg-amber-50/30 dark:hover:bg-amber-950/20 cursor-pointer transition';
                 label.innerHTML = `
                     <div class="flex items-center gap-3">
-                        <input type="checkbox" name="BarberIds" value="${b.barberId}" ${b.isAssignedToThisBranch ? 'checked' : ''} class="w-4 h-4 rounded text-amber-600 focus:ring-amber-500 border-slate-300 dark:border-slate-700 dark:bg-slate-800" />
+                        <input type="checkbox" name="BarberIds" value="${Number(b.barberId)}" ${b.isAssignedToThisBranch ? 'checked' : ''} class="w-4 h-4 rounded text-amber-600 focus:ring-amber-500 border-slate-300 dark:border-slate-700 dark:bg-slate-800" />
                         <div>
-                            <div class="text-xs font-bold text-slate-900 dark:text-slate-100">${b.displayName}</div>
-                            <div class="text-[11px] text-slate-500 dark:text-slate-400">${b.specialties || 'Master Barber'}</div>
+                            <div class="text-xs font-bold text-slate-900 dark:text-slate-100">${escapeBranchHtml(b.displayName)}</div>
+                            <div class="text-[11px] text-slate-500 dark:text-slate-400">${escapeBranchHtml(b.specialties || 'Master Barber')}</div>
                         </div>
                     </div>
                     <div>
                         <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold ${b.isAssignedToThisBranch ? 'bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'}">
-                            ${b.isAssignedToThisBranch ? 'This Branch' : (b.currentBranchName || 'Unassigned')}
+                            ${b.isAssignedToThisBranch ? 'This Branch' : escapeBranchHtml(b.currentBranchName || 'Unassigned')}
                         </span>
                     </div>
                 `;
