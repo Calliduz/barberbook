@@ -45,7 +45,7 @@
         <div class="barber-pole-divider"></div>
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div class="flex items-center justify-between h-18 py-3 gap-2">
-                <div class="flex items-center space-x-3 xl:space-x-5 min-w-0">
+                <div class="flex items-center space-x-3 xl:space-x-5">
                     <!-- Brand with Spinning Barber Pole Icon -->
                     <a href="/barber" class="flex items-center space-x-2.5 group shrink-0">
                         <div class="barber-pole-icon shadow-lg group-hover:scale-105 transition-transform shrink-0"></div>
@@ -69,22 +69,22 @@
                             Dashboard
                         </a>
                         <a href="/barber/schedule" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/schedule") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
-                            My Schedule
+                            Schedule
                         </a>
                         <a href="/barber/appointments" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/appointments") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
                             Appointments
                         </a>
-                        <a href="/barber/availability" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/availability") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
-                            Availability & Days Off
+                        <a href="/barber/availability" title="Availability & Days Off" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/availability") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
+                            Availability
                         </a>
-                        <a href="/barber/transactions" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/transactions") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
-                            My Transactions
+                        <a href="/barber/transactions" title="My Transactions" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/transactions") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
+                            Transactions
                         </a>
                         <a href="/barber/account" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/account") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
                             Account
                         </a>
-                        <a href="/barber/equipment" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/equipment") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
-                            My Equipment
+                        <a href="/barber/equipment" title="My Equipment" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/equipment") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
+                            Equipment
                         </a>
                     </nav>
                 </div>
@@ -96,7 +96,7 @@
                             title="Search pages and bookings (Ctrl+K or /)"
                             aria-label="Search pages and bookings">
                         <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" /></svg>
-                        <span class="hidden md:inline">Quick Jump</span>
+                        <span class="hidden 2xl:inline">Quick Jump</span>
                         <kbd class="hidden md:inline-block px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-400 border border-slate-700">Ctrl K</kbd>
                     </button>
 
