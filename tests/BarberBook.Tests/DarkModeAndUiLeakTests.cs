@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Http.Json;
+using System.Text.RegularExpressions;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
@@ -172,6 +174,118 @@ public class DarkModeAndUiLeakTests : IClassFixture<WebApplicationFactory<Progra
             var text = File.ReadAllText(file);
             text.Should().NotContain("placeholder=\"\"", $"View {Path.GetFileName(file)} must not contain empty placeholder attributes.");
         }
+    }
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/services")]
+    [InlineData("/products")]
+    [InlineData("/barbers")]
+    [InlineData("/login")]
+    public async Task UI_DeSlop_CustomerPages_DoNotRenderOralDefenseBannerOrEmojis(string path)
+    {
+        var client = _factory.CreateClient();
+        var response = await client.GetAsync(path);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var html = await response.Content.ReadAsStringAsync();
+
+        html.Should().NotContain("SBIT-3D");
+        html.Should().NotContain("Oral Defense");
+        html.Should().NotContain("Demo Landline");
+        html.Should().NotContain("academic-defense-toolbar");
+        html.Should().NotContain("🎓");
+        html.Should().NotContain("📍");
+
+        if (path == "/")
+        {
+            html.Should().Contain("tel:");
+            html.Should().Contain("Book at This Branch");
+        }
+    }
+
+    [Fact]
+    public async Task CF4_HW2_BookingWizard_WithProductIdQuery_PreSelectsProduct()
+    {
+        var client = _factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            HandleCookies = true,
+            AllowAutoRedirect = false
+        });
+
+        var productsRes = await client.GetAsync("/products");
+        productsRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        var productsHtml = await productsRes.Content.ReadAsStringAsync();
+
+        var match = Regex.Match(productsHtml, @"/book\?productId=(\d+)");
+        match.Success.Should().BeTrue("In-stock products on /products should deep-link directly to /book?productId=...");
+        var productId = match.Groups[1].Value;
+
+        var loginRes = await client.PostAsJsonAsync("/api/dev/quick-login", new { role = "customer" });
+        loginRes.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var bookRes = await client.GetAsync($"/book?productId={productId}");
+        bookRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        var bookHtml = await bookRes.Content.ReadAsStringAsync();
+
+        bookHtml.Should().Contain($"preSelectedProductId: {productId}");
+        bookHtml.Should().Contain($"data-product-id=\"{productId}\"");
+        bookHtml.Should().Contain("wizard-selection-bar");
+    }
+
+    [Fact]
+    public async Task BF1_BarberLogout_FormPostsExplicitlyToLogout_AndSignsOutSession()
+    {
+        var client = _factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            HandleCookies = true,
+            AllowAutoRedirect = false
+        });
+
+        var loginRes = await client.PostAsJsonAsync("/api/dev/quick-login", new { role = "barber" });
+        loginRes.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var schedRes = await client.GetAsync("/barber/schedule");
+        schedRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        var html = await schedRes.Content.ReadAsStringAsync();
+
+        html.Should().Contain("action=\"/logout\"");
+        html.Should().NotContain("Barber Craftsman Portal");
+        html.Should().NotContain("Quick Jump");
+        html.Should().Contain("href=\"/barber/equipment\"");
+
+        var tokenMatch = Regex.Match(html, @"name=""__RequestVerificationToken""[^>]*value=""([^""]+)""");
+        var formFields = tokenMatch.Success
+            ? new Dictionary<string, string> { ["__RequestVerificationToken"] = tokenMatch.Groups[1].Value }
+            : new Dictionary<string, string>();
+
+        var logoutRes = await client.PostAsync("/logout", new FormUrlEncodedContent(formFields));
+        logoutRes.StatusCode.Should().Be(HttpStatusCode.Redirect);
+
+        var afterLogout = await client.GetAsync("/barber/schedule");
+        afterLogout.StatusCode.Should().Be(HttpStatusCode.Redirect);
+        afterLogout.Headers.Location!.ToString().ToLowerInvariant().Should().Contain("login");
+    }
+
+    [Fact]
+    public async Task AF1_AdminNavbar_RendersExplicitLogoutAction_AndNoWrappingSearch()
+    {
+        var client = _factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            HandleCookies = true,
+            AllowAutoRedirect = false
+        });
+
+        var loginRes = await client.PostAsJsonAsync("/api/dev/quick-login", new { role = "admin" });
+        loginRes.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var adminRes = await client.GetAsync("/admin");
+        adminRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        var html = await adminRes.Content.ReadAsStringAsync();
+
+        html.Should().Contain("action=\"/logout\"");
+        html.Should().NotContain("Quick Jump");
+        html.Should().Contain("whitespace-nowrap shrink-0");
     }
 }
 

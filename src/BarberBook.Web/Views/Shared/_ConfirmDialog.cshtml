@@ -173,10 +173,10 @@
                 });
             }
 
-            // Declarative data-confirm handler for buttons, links, and forms
+            // Declarative data-confirm handler for buttons and links (forms handled by submit listener)
             document.addEventListener('click', async (e) => {
                 const trigger = e.target.closest('[data-confirm]');
-                if (!trigger) return;
+                if (!trigger || trigger.tagName === 'FORM') return;
 
                 if (trigger.dataset.confirmedByModal === 'true') {
                     delete trigger.dataset.confirmedByModal;

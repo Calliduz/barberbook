@@ -141,6 +141,10 @@
             form.dataset.preventDoubleSubmitBound = 'true';
 
             form.addEventListener('submit', function (e) {
+                if (e.defaultPrevented) {
+                    return;
+                }
+
                 if (form.dataset.submitting === 'true') {
                     e.preventDefault();
                     return false;

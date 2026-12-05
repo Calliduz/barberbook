@@ -39,7 +39,6 @@
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>
 <body class="flex flex-col min-h-full text-slate-800 antialiased font-sans selection:bg-amber-500 selection:text-white bg-[#FBF7EE] dark:bg-[#090e17] dark:text-slate-100">
-    <partial name="_AcademicDemoToolbar" />
     <!-- Accessible Skip to Main Content Link -->
     <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 z-[9999] px-4 py-2 bg-amber-500 text-slate-950 font-bold rounded-lg shadow-xl ring-2 ring-slate-900 focus:outline-none transition">
         Skip to main content
@@ -59,48 +58,43 @@
             bool isProfile = currentPath.StartsWith("/profile");
         }
         <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-            <div class="flex items-center justify-between h-18 py-3">
-                <div class="flex items-center space-x-8">
+            <div class="flex items-center justify-between h-16">
+                <div class="flex items-center gap-8">
                     <!-- Brand with Spinning Barber Pole Icon -->
-                    <a href="/" class="flex items-center space-x-2 sm:space-x-3 group shrink-0">
+                    <a href="/" class="flex items-center gap-2.5 group shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-lg">
                         <div class="barber-pole-icon shadow-lg group-hover:scale-105 transition-transform shrink-0"></div>
                         <div class="flex flex-col">
-                            <span class="text-xl sm:text-2xl font-serif font-black tracking-tight text-amber-400 group-hover:text-amber-300 transition-colors">
+                            <span class="text-xl sm:text-2xl font-serif font-black tracking-tight text-amber-400 group-hover:text-amber-300 transition-colors leading-none">
                                 Barber<span class="text-white font-sans font-extrabold">Book</span>
                             </span>
-                            <span class="hidden sm:inline text-[9px] uppercase tracking-widest text-amber-400/80 font-bold -mt-1">Classic Craft &bull; Manila</span>
+                            <span class="hidden sm:inline text-[9px] uppercase tracking-widest text-amber-400/80 font-bold mt-0.5">Classic Craft &bull; Manila</span>
                         </div>
                     </a>
 
-                    <!-- Navigation Links with Dedicated Typography & Hierarchy -->
-                    <nav class="hidden md:flex space-x-6 items-center whitespace-nowrap">
-                        <a href="/" class="text-sm font-semibold transition py-1 @(isHome ? "text-amber-400 font-bold border-b-2 border-amber-400" : "text-slate-300 hover:text-white")">Home</a>
-                        <a href="/services" class="text-sm font-semibold transition py-1 @(isServices ? "text-amber-400 font-bold border-b-2 border-amber-400" : "text-slate-300 hover:text-white")">Services</a>
-                        <a href="/products" class="text-sm font-semibold transition py-1 @(isProducts ? "text-amber-400 font-bold border-b-2 border-amber-400" : "text-slate-300 hover:text-white")">Grooming Products</a>
-                        <a href="/barbers" class="text-sm font-semibold transition py-1 @(isBarbers ? "text-amber-400 font-bold border-b-2 border-amber-400" : "text-slate-300 hover:text-white")">Master Barbers</a>
+                    <!-- Primary Navigation Links -->
+                    <nav aria-label="Main navigation" class="hidden md:flex items-center gap-6 whitespace-nowrap">
+                        <a href="/" aria-current="@(isHome ? "page" : null)" class="text-sm font-semibold transition py-1 border-b-2 @(isHome ? "text-amber-400 border-amber-400" : "text-slate-300 border-transparent hover:text-white")">Home</a>
+                        <a href="/services" aria-current="@(isServices ? "page" : null)" class="text-sm font-semibold transition py-1 border-b-2 @(isServices ? "text-amber-400 border-amber-400" : "text-slate-300 border-transparent hover:text-white")">Services</a>
+                        <a href="/products" aria-current="@(isProducts ? "page" : null)" class="text-sm font-semibold transition py-1 border-b-2 @(isProducts ? "text-amber-400 border-amber-400" : "text-slate-300 border-transparent hover:text-white")">Products</a>
+                        <a href="/barbers" aria-current="@(isBarbers ? "page" : null)" class="text-sm font-semibold transition py-1 border-b-2 @(isBarbers ? "text-amber-400 border-amber-400" : "text-slate-300 border-transparent hover:text-white")">Barbers</a>
                         @if (User.Identity?.IsAuthenticated == true && User.IsInRole("Customer"))
                         {
-                            <a href="/my-appointments" class="text-sm font-semibold transition py-1 @(isMyAppts ? "text-amber-400 font-bold border-b-2 border-amber-400" : "text-slate-300 hover:text-white")">My Appointments</a>
-                            <a href="/profile" class="text-sm font-semibold transition py-1 @(isProfile ? "text-amber-400 font-bold border-b-2 border-amber-400" : "text-slate-300 hover:text-white")">Profile</a>
+                            <a href="/my-appointments" aria-current="@(isMyAppts ? "page" : null)" class="text-sm font-semibold transition py-1 border-b-2 @(isMyAppts ? "text-amber-400 border-amber-400" : "text-slate-300 border-transparent hover:text-white")">My Appointments</a>
                         }
-                        <!-- Single Prominent Booking Action Button -->
-                        <a href="/book" class="ml-4 inline-flex items-center px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 text-slate-950 shadow-md hover:bg-amber-400 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 transition-all duration-150 uppercase tracking-wider">
-                            Book Appointment
-                        </a>
                     </nav>
                 </div>
 
-                <div class="flex items-center space-x-1 sm:space-x-2">
+                <div class="flex items-center gap-2">
                     <!-- Staff/Admin Only Command Palette Shortcut -->
-                    @if (User.Identity?.IsAuthenticated == true && (User.IsInRole("Admin") || User.IsInRole("Barber")))
+                    @if (User.Identity?.IsAuthenticated == true && (User.IsManagement() || User.IsInRole("Barber")))
                     {
                         <button type="button" onclick="openCommandPalette()"
-                                class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700/60 active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
+                                class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700/60 active:scale-95 transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
                                 title="Search staff directory (Ctrl+K or /)"
                                 aria-label="Search pages and bookings">
-                            <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" /></svg>
-                            <span class="hidden sm:inline">Search</span>
-                            <kbd class="hidden sm:inline-block px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-400 border border-slate-700">Ctrl K</kbd>
+                            <svg class="w-3.5 h-3.5 text-amber-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" /></svg>
+                            <span class="hidden lg:inline">Search</span>
+                            <kbd class="hidden lg:inline-block px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-400 border border-slate-700 whitespace-nowrap">Ctrl K</kbd>
                         </button>
                     }
 
@@ -120,6 +114,12 @@
                     </button>
 
                     <partial name="_LoginPartial" />
+
+                    <!-- Single Primary Header CTA -->
+                    <a href="/book" aria-current="@(isBooking ? "page" : null)"
+                       class="hidden sm:inline-flex items-center px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 text-slate-950 shadow-sm hover:bg-amber-400 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 transition-colors whitespace-nowrap">
+                        Book Appointment
+                    </a>
 
                     <!-- Mobile Menu Hamburger Button -->
                     <button type="button" id="customer-mobile-menu-toggle" onclick="toggleCustomerMobileMenu()"
@@ -241,9 +241,9 @@
                 </div>
             </div>
             <div class="flex flex-col sm:flex-row items-center justify-between text-xs text-slate-300 gap-2">
-                <p>&copy; @DateTime.UtcNow.Year BarberBook Classic Grooming &bull; Manila</p>
-                <p class="text-[11px] text-slate-300 text-center sm:text-right">
-                    Academic Prototype (SBIT-3D, Group 4) &bull; All branch contacts and data are for simulation &amp; defense purposes.
+                <p>&copy; @DateTime.UtcNow.Year BarberBook Classic Grooming &bull; Metro Manila</p>
+                <p class="text-[11px] text-slate-400 text-center sm:text-right">
+                    In-shop settlement upon completion &bull; Free rescheduling up to 2 hours before your appointment.
                 </p>
             </div>
         </div>
@@ -278,7 +278,7 @@
                     <strong>3. Your Rights:</strong> As a data subject, you retain the right to access, rectify, or request deactivation of your account records by contacting our shop administrator or managing your customer profile.
                 </p>
                 <p>
-                    <strong>4. Simulated Project:</strong> This application is developed as an academic project by SBIT-3D (Group 4). No actual credit card or payment information is ever processed or stored online.
+                    <strong>4. Payment Privacy:</strong> All services and retail items are settled in person at the shop counter. No credit card or e-wallet credentials are collected or stored online.
                 </p>
             </div>
             <div class="pt-4 border-t border-slate-800 flex justify-end">
