@@ -103,6 +103,7 @@ public class BookingWizardViewModel
     public int? PreSelectedBranchId { get; set; }
     public int? PreSelectedServiceId { get; set; }
     public int? PreSelectedBarberId { get; set; }
+    public int? PreSelectedProductId { get; set; }
     public string TodayDateString { get; set; } = string.Empty;
     public string CustomerName { get; set; } = string.Empty;
     public string CustomerEmail { get; set; } = string.Empty;

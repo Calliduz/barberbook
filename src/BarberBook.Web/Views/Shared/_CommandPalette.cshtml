@@ -22,10 +22,10 @@
 
         <!-- Quick Links / Results List -->
         <div class="max-h-96 overflow-y-auto p-2 divide-y divide-slate-100 dark:divide-slate-800/60" id="command-items-container">
-            @if (User.IsInRole("Admin"))
+            @if (User.IsManagement())
             {
                 <div class="py-1">
-                    <span class="px-3 py-1 text-[10px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500 block">Executive Admin</span>
+                    <span class="px-3 py-1 text-[10px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500 block">Management Operations</span>
                     <a href="/admin" class="command-item flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-amber-500/10 hover:text-amber-600 dark:hover:text-amber-400 transition" data-keywords="dashboard analytics overview kpi stats">
                         <span class="flex items-center gap-2">
                             <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
@@ -63,25 +63,35 @@
                     </a>
                     <a href="/admin/barbers" class="command-item flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-amber-500/10 hover:text-amber-600 dark:hover:text-amber-400 transition" data-keywords="barbers staff team artisans roster create barber">
                         <span class="flex items-center gap-2">
-                            <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+                            <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
                             <span>Master Barbers Roster</span>
                         </span>
                         <span class="text-[10px] text-slate-400 font-mono">/admin/barbers</span>
                     </a>
                     <a href="/admin/services" class="command-item flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-amber-500/10 hover:text-amber-600 dark:hover:text-amber-400 transition" data-keywords="services menu haircuts grooming beard pricing duration">
                         <span class="flex items-center gap-2">
-                            <span class="w-1.5 h-1.5 rounded-full bg-purple-500"></span>
+                            <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
                             <span>Services Menu & Pricing</span>
                         </span>
                         <span class="text-[10px] text-slate-400 font-mono">/admin/services</span>
                     </a>
-                    <a href="/admin/branches" class="command-item flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-amber-500/10 hover:text-amber-600 dark:hover:text-amber-400 transition" data-keywords="branches locations shops manila makati bgc">
-                        <span class="flex items-center gap-2">
-                            <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-                            <span>Shop Branches & Stations</span>
-                        </span>
-                        <span class="text-[10px] text-slate-400 font-mono">/admin/branches</span>
-                    </a>
+                    @if (User.IsBrandWide())
+                    {
+                        <a href="/admin/branches" class="command-item flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-amber-500/10 hover:text-amber-600 dark:hover:text-amber-400 transition" data-keywords="branches locations shops manila makati bgc">
+                            <span class="flex items-center gap-2">
+                                <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                                <span>Shop Branches & Stations</span>
+                            </span>
+                            <span class="text-[10px] text-slate-400 font-mono">/admin/branches</span>
+                        </a>
+                        <a href="/admin/managers" class="command-item flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-amber-500/10 hover:text-amber-600 dark:hover:text-amber-400 transition" data-keywords="managers branch leads staff accounts">
+                            <span class="flex items-center gap-2">
+                                <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                                <span>Branch Managers</span>
+                            </span>
+                            <span class="text-[10px] text-slate-400 font-mono">/admin/managers</span>
+                        </a>
+                    }
                     <a href="/admin/inventory" class="command-item flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-amber-500/10 hover:text-amber-600 dark:hover:text-amber-400 transition" data-keywords="inventory stock products pomade tools equipment">
                         <span class="flex items-center gap-2">
                             <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>

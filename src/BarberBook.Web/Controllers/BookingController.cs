@@ -38,6 +38,7 @@ public class BookingController : Controller
         [FromQuery] int? serviceId,
         [FromQuery] int? barberId,
         [FromQuery] int? branchId,
+        [FromQuery] int? productId,
         [FromQuery] int? service,
         [FromQuery] int? barber,
         [FromQuery] int? branch)
@@ -63,6 +64,7 @@ public class BookingController : Controller
             {
                 Id = s.Id,
                 Name = s.Name,
+                Category = s.Category,
                 Description = s.Description,
                 Price = s.Price,
                 FormattedPrice = FormattingHelpers.FormatPeso(s.Price),
@@ -118,6 +120,7 @@ public class BookingController : Controller
             PreSelectedBranchId = effBranchId,
             PreSelectedServiceId = effServiceId,
             PreSelectedBarberId = effBarberId,
+            PreSelectedProductId = productId,
             TodayDateString = today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
             CustomerName = custName,
             CustomerEmail = custEmail,
@@ -158,7 +161,7 @@ public class BookingController : Controller
             return Unauthorized();
         }
 
-        bool isAdmin = User.IsInRole("Admin");
+        bool isAdmin = User.IsManagement();
         bool isAssignedBarber = User.IsInRole("Barber") && appointment.Barber.UserId == currentUserId;
         bool isOwnerCustomer = User.IsInRole("Customer") && appointment.CustomerId == currentUserId;
 

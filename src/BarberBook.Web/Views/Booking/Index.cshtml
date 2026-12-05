@@ -7,12 +7,8 @@
 <div class="max-w-3xl mx-auto px-4 py-8 sm:px-6">
     <!-- Header -->
     <div class="text-center mb-8">
-        <div class="inline-flex items-center gap-2 mb-2 px-3 py-1 rounded-full bg-slate-900 border border-amber-500/30 text-amber-300 text-xs font-semibold shadow-inner">
-            <div class="barber-pole-icon" style="height: 16px; width: 9px;"></div>
-            <span>MASTER GROOMING SCHEDULER</span>
-        </div>
-        <h1 class="text-3xl font-serif font-black text-slate-900 tracking-tight sm:text-4xl">Book an Appointment</h1>
-        <p class="mt-2 text-sm text-slate-600 font-light">Select your service, preferred craftsman, date and available time slot.</p>
+        <h1 class="text-3xl font-serif font-black text-slate-900 dark:text-white tracking-tight sm:text-4xl">Book an Appointment</h1>
+        <p class="mt-2 text-sm text-slate-600 dark:text-slate-400">Select your service, preferred craftsman, date and available time slot.</p>
     </div>
 
     <!-- Stepper Indicator -->
@@ -46,6 +42,12 @@
         </div>
     </div>
 
+    <!-- Live Selection Context Bar -->
+    <div id="wizard-selection-bar" class="hidden mb-6 px-4 py-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div id="wizard-selection-summary" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-700 dark:text-slate-200 font-medium"></div>
+        <span id="wizard-preselected-addon" class="hidden inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 font-semibold text-[11px]"></span>
+    </div>
+
     <!-- Error Alert Box -->
     <div id="wizard-error-box" class="hidden mb-6 p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300 text-sm shadow-sm" role="alert" aria-live="assertive">
         <div class="flex items-start gap-3">
@@ -74,8 +76,11 @@
                      onclick="selectService(@svc.Id, '@svc.Name', '@svc.FormattedPrice', @svc.DurationMinutes)"
                      onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectService(@svc.Id, '@svc.Name', '@svc.FormattedPrice', @svc.DurationMinutes);}">
                     <div class="flex justify-between items-start gap-2">
-                        <h3 class="text-lg font-serif font-bold text-slate-900 dark:text-white">@svc.Name</h3>
-                        <span class="text-amber-800 dark:text-amber-400 font-mono font-bold text-lg whitespace-nowrap">@svc.FormattedPrice</span>
+                        <div>
+                            <span class="inline-block mb-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">@svc.Category</span>
+                            <h3 class="text-lg font-serif font-bold text-slate-900 dark:text-white">@svc.Name</h3>
+                        </div>
+                        <span class="text-amber-800 dark:text-amber-400 tabular-nums font-bold text-lg whitespace-nowrap">@svc.FormattedPrice</span>
                     </div>
                     <p class="text-xs text-slate-600 dark:text-slate-400 mt-1 line-clamp-2">@svc.Description</p>
                     <div class="mt-3 flex items-center text-xs text-slate-500 dark:text-slate-400">
@@ -214,7 +219,7 @@
                     <h3 id="review-service-name" class="text-xl font-serif font-bold text-slate-900 dark:text-white mt-0.5"></h3>
                     <p id="review-service-duration" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5"></p>
                 </div>
-                <span id="review-service-price" class="text-2xl font-black text-slate-900 dark:text-amber-400 font-mono"></span>
+                <span id="review-service-price" class="text-2xl font-black text-slate-900 dark:text-amber-400 tabular-nums"></span>
             </div>
 
             <div class="py-4">
@@ -264,21 +269,25 @@
                 <div class="space-y-3">
                     @foreach (var prod in Model.AvailableProducts.Where(p => p.CurrentStock > 0))
                     {
-                        var prodImg = BarberBook.Web.Common.ImageHelpers.GetProductImage(prod.Name);
-                        <div class="flex items-center justify-between p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-amber-500/40 transition-colors">
+                        var prodImg = BarberBook.Web.Common.ImageHelpers.GetProductImage(prod.Sku, prod.Name, prod.Category);
+                        <div class="booking-addon-row flex items-center justify-between p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-amber-500/40 transition-colors"
+                             data-product-id="@prod.Id"
+                             data-product-name="@prod.Name"
+                             data-product-price="@prod.SellPrice"
+                             data-product-stock="@prod.CurrentStock">
                             <div class="flex items-center gap-3.5 min-w-0">
                                 <img src="@prodImg" alt="@prod.Name" class="w-12 h-12 object-cover rounded-xl border border-slate-200 dark:border-slate-700 shrink-0" />
                                 <div class="min-w-0">
                                     <h4 class="text-xs font-serif font-bold text-slate-900 dark:text-white truncate">@prod.Name</h4>
                                     <div class="flex items-center gap-2 mt-0.5">
-                                        <span class="text-xs font-mono font-bold text-amber-800 dark:text-amber-400">@prod.FormattedSellPrice</span>
-                                        <span class="text-[10px] text-slate-400">(@prod.CurrentStock in stock)</span>
+                                        <span class="text-xs tabular-nums font-bold text-amber-800 dark:text-amber-400">@prod.FormattedSellPrice</span>
+                                        <span class="text-[10px] text-slate-500 dark:text-slate-400">(@prod.CurrentStock in stock)</span>
                                     </div>
                                 </div>
                             </div>
                             <div class="flex items-center gap-2 shrink-0">
                                 <button type="button" onclick="decrementProduct(@prod.Id)" aria-label="Decrease quantity for @prod.Name" class="w-8 h-8 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 font-bold text-base transition-transform">-</button>
-                                <span id="qty-@prod.Id" class="w-6 text-center text-xs font-mono font-bold text-slate-900 dark:text-white">0</span>
+                                <span id="qty-@prod.Id" class="w-6 text-center text-xs tabular-nums font-bold text-slate-900 dark:text-white">0</span>
                                 <button type="button" onclick="incrementProduct(@prod.Id, @prod.CurrentStock, '@prod.Name', @prod.SellPrice)" aria-label="Increase quantity for @prod.Name" class="w-8 h-8 rounded-xl bg-amber-500 hover:bg-amber-400 flex items-center justify-center text-slate-950 active:scale-95 font-bold text-base shadow-xs transition-all">+</button>
                             </div>
                         </div>
@@ -329,6 +338,8 @@
         serviceDuration: 0,
         barberId: @(Model.PreSelectedBarberId.HasValue ? Model.PreSelectedBarberId.Value.ToString() : "null"),
         barberName: '',
+        branchId: @(Model.PreSelectedBranchId.HasValue ? Model.PreSelectedBranchId.Value.ToString() : "null"),
+        preSelectedProductId: @(Model.PreSelectedProductId.HasValue ? Model.PreSelectedProductId.Value.ToString() : "null"),
         date: '@Model.TodayDateString',
         slotUtc: '',
         slotFormattedTime: '',
@@ -388,6 +399,45 @@
 
         const grandEl = document.getElementById('settlement-grand-total');
         if (grandEl) grandEl.textContent = '₱' + grandTotal.toFixed(2);
+        updateSelectionBar();
+    }
+
+    function updateSelectionBar() {
+        const bar = document.getElementById('wizard-selection-bar');
+        const summary = document.getElementById('wizard-selection-summary');
+        const addonBadge = document.getElementById('wizard-preselected-addon');
+        if (!bar || !summary) return;
+
+        const parts = [];
+        if (state.serviceName) {
+            parts.push(`<button type="button" onclick="goToStep(1)" class="hover:text-amber-700 dark:hover:text-amber-400 transition-colors"><strong>Service:</strong> ${state.serviceName} (${state.servicePrice})</button>`);
+        }
+        if (state.barberName) {
+            parts.push(`<button type="button" onclick="goToStep(2)" class="hover:text-amber-700 dark:hover:text-amber-400 transition-colors"><strong>Barber:</strong> ${state.barberName}</button>`);
+        }
+        if (state.slotFormattedTime) {
+            parts.push(`<button type="button" onclick="goToStep(3)" class="hover:text-amber-700 dark:hover:text-amber-400 transition-colors"><strong>Slot:</strong> ${state.date} · ${state.slotFormattedTime}</button>`);
+        }
+
+        const chosenAddons = Object.values(selectedProducts).filter(x => x.quantity > 0);
+        if (addonBadge) {
+            if (chosenAddons.length > 0) {
+                const label = chosenAddons.map(a => `${a.name} ×${a.quantity}`).join(', ');
+                addonBadge.textContent = `Reserved Add-on: ${label}`;
+                addonBadge.classList.remove('hidden');
+            } else {
+                addonBadge.classList.add('hidden');
+            }
+        }
+
+        if (parts.length === 0 && chosenAddons.length === 0) {
+            bar.classList.add('hidden');
+        } else {
+            summary.innerHTML = parts.length > 0
+                ? parts.join('<span class="text-slate-300 dark:text-slate-700">&bull;</span>')
+                : '<span class="text-slate-600 dark:text-slate-400">Choose a service to complete your reservation</span>';
+            bar.classList.remove('hidden');
+        }
     }
 
     document.addEventListener('DOMContentLoaded', () => {
@@ -410,12 +460,28 @@
             }
         }
 
-        // Check for branch filter from URL query param
+        // Check for branch filter from query param or PreSelectedBranchId
         const urlParams = new URLSearchParams(window.location.search);
-        const branchParam = urlParams.get('branchId');
-        if (branchParam) {
-            filterBarbersByBranch(parseInt(branchParam, 10));
+        const branchParam = urlParams.get('branchId') || urlParams.get('branch');
+        const effectiveBranchId = branchParam ? parseInt(branchParam, 10) : state.branchId;
+        if (effectiveBranchId) {
+            filterBarbersByBranch(effectiveBranchId);
         }
+
+        // Check for pre-selected grooming add-on product (?productId=)
+        if (state.preSelectedProductId) {
+            const addonRow = document.querySelector(`.booking-addon-row[data-product-id="${state.preSelectedProductId}"]`);
+            if (addonRow) {
+                const pStock = parseInt(addonRow.dataset.productStock || '0', 10);
+                const pName = addonRow.dataset.productName || '';
+                const pPrice = parseFloat(addonRow.dataset.productPrice || '0');
+                if (pStock > 0) {
+                    incrementProduct(state.preSelectedProductId, pStock, pName, pPrice);
+                }
+            }
+        }
+
+        updateSelectionBar();
 
         // Determine initial step based on pre-selections
         if (state.serviceId && state.barberId) {
@@ -486,6 +552,7 @@
         } else if (step === 4) {
             populateReview();
         }
+        updateSelectionBar();
 
         window.scrollTo({ top: 0, behavior: 'smooth' });
     }
