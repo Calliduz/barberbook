@@ -40,7 +40,7 @@ public class ManagersController : Controller
         [FromQuery] string status = "all")
     {
         var query = _dbContext.Users
-            .Include(u => u.Branch)
+            .AsNoTracking()
             .Where(u => u.Role == UserRole.Manager)
             .AsQueryable();
 
@@ -53,18 +53,27 @@ public class ManagersController : Controller
             query = query.Where(u => !u.IsActive);
         }
 
-        if (!string.IsNullOrWhiteSpace(q))
-        {
-            var term = q.Trim().ToLower();
-            query = query.Where(u =>
-                u.FullName.ToLower().Contains(term) ||
-                (u.Email != null && u.Email.ToLower().Contains(term)) ||
-                (u.Branch != null && u.Branch.Name.ToLower().Contains(term)));
-        }
-
         var managers = await query
             .OrderBy(u => u.FullName)
             .ToListAsync();
+
+        var branchIds = managers.Where(u => u.BranchId.HasValue).Select(u => u.BranchId!.Value).Distinct().ToList();
+        var branchesMap = branchIds.Count > 0
+            ? await _dbContext.Branches.AsNoTracking().Where(b => branchIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id)
+            : new Dictionary<int, Branch>();
+        foreach (var u in managers)
+        {
+            if (u.BranchId.HasValue && branchesMap.TryGetValue(u.BranchId.Value, out var br)) u.Branch = br;
+        }
+
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim().ToLowerInvariant();
+            managers = managers.Where(u =>
+                u.FullName.ToLowerInvariant().Contains(term) ||
+                (u.Email != null && u.Email.ToLowerInvariant().Contains(term)) ||
+                (u.Branch != null && u.Branch.Name.ToLowerInvariant().Contains(term))).ToList();
+        }
 
         var items = managers.Select(u => new AdminManagerItemDto
         {

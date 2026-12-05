@@ -101,34 +101,50 @@ public class InventoryController : Controller
             }
         }
 
-        var productCategories = await _dbContext.Products
+        var productCategories = (await _dbContext.Products
             .Select(p => p.Category)
+            .ToListAsync())
             .Distinct()
             .OrderBy(c => c)
-            .ToListAsync();
+            .ToList();
 
-        var equipmentCategories = await _dbContext.Equipment
+        var equipmentCategories = (await _dbContext.Equipment
             .Select(e => e.Category)
+            .ToListAsync())
             .Distinct()
             .OrderBy(c => c)
-            .ToListAsync();
+            .ToList();
 
-        var barbersQuery = _dbContext.Barbers.Where(b => b.IsActive);
+        var barbersQuery = _dbContext.Barbers
+            .AsNoTracking()
+            .Where(b => b.IsActive);
         if (scopedBranchId.HasValue)
         {
             barbersQuery = barbersQuery.Where(b => b.BranchId == scopedBranchId.Value);
         }
 
-        var activeBarbers = await barbersQuery
+        var rawActiveBarbers = await barbersQuery
             .OrderBy(b => b.DisplayName)
+            .ToListAsync();
+
+        var barberIds = rawActiveBarbers.Select(b => b.Id).ToList();
+        var activeAssignmentsList = await _dbContext.EquipmentAssignments
+            .AsNoTracking()
+            .Where(a => barberIds.Contains(a.BarberId) && a.ReturnedAt == null)
+            .ToListAsync();
+        var assignmentCounts = activeAssignmentsList
+            .GroupBy(a => a.BarberId)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var activeBarbers = rawActiveBarbers
             .Select(b => new BarberEquipmentSelectionItem
             {
                 Id = b.Id,
                 DisplayName = b.DisplayName,
                 Specialties = b.Specialties,
-                ActiveToolCount = b.EquipmentAssignments.Count(a => a.ReturnedAt == null)
+                ActiveToolCount = assignmentCounts.GetValueOrDefault(b.Id, 0)
             })
-            .ToListAsync();
+            .ToList();
 
         var model = new AdminInventoryViewModel
         {
@@ -156,22 +172,36 @@ public class InventoryController : Controller
         var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
         var branches = await LoadActiveBranchesAsync();
 
-        var barbersQuery = _dbContext.Barbers.Where(b => b.IsActive);
+        var barbersQuery = _dbContext.Barbers
+            .AsNoTracking()
+            .Where(b => b.IsActive);
         if (scopedBranchId.HasValue)
         {
             barbersQuery = barbersQuery.Where(b => b.BranchId == scopedBranchId.Value);
         }
 
-        var activeBarbers = await barbersQuery
+        var rawActiveBarbers = await barbersQuery
             .OrderBy(b => b.DisplayName)
+            .ToListAsync();
+
+        var barberIds = rawActiveBarbers.Select(b => b.Id).ToList();
+        var activeAssignmentsList = await _dbContext.EquipmentAssignments
+            .AsNoTracking()
+            .Where(a => barberIds.Contains(a.BarberId) && a.ReturnedAt == null)
+            .ToListAsync();
+        var assignmentCounts = activeAssignmentsList
+            .GroupBy(a => a.BarberId)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var activeBarbers = rawActiveBarbers
             .Select(b => new BarberEquipmentSelectionItem
             {
                 Id = b.Id,
                 DisplayName = b.DisplayName,
                 Specialties = b.Specialties,
-                ActiveToolCount = b.EquipmentAssignments.Count(a => a.ReturnedAt == null)
+                ActiveToolCount = assignmentCounts.GetValueOrDefault(b.Id, 0)
             })
-            .ToListAsync();
+            .ToList();
 
         int selectedId = barberId.HasValue && activeBarbers.Any(b => b.Id == barberId.Value)
             ? barberId.Value

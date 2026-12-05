@@ -312,7 +312,7 @@ public class AccountController : Controller
     [Authorize]
     [Route("Account/Me")]
     [Route("api/auth/me")]
-    public async Task<IActionResult> Me()
+    public async Task<IActionResult> Me([FromServices] BarberBook.Data.BarberBookDbContext? dbContext = null)
     {
         var userId = User.GetUserId();
         if (!userId.HasValue)
@@ -321,12 +321,15 @@ public class AccountController : Controller
         }
 
         var user = await _userManager.Users
-            .Include(u => u.Branch)
             .FirstOrDefaultAsync(u => u.Id == userId.Value);
         if (user == null || !user.IsActive)
         {
             await _signInManager.SignOutAsync();
             return Unauthorized(new ApiErrorResponse("UNAUTHORIZED", "User not found or inactive."));
+        }
+        if (user.BranchId.HasValue && dbContext != null)
+        {
+            user.Branch = await dbContext.Branches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == user.BranchId.Value);
         }
 
         return Ok(ToDto(user));

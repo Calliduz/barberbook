@@ -42,18 +42,31 @@ public class CommissionAndBranchArrangementTests : IClassFixture<WebApplicationF
         return client;
     }
 
+    private static LocalDate GetUpcomingWednesdayManila()
+    {
+        var zone = DateTimeZoneProviders.Tzdb["Asia/Manila"];
+        var date = SystemClock.Instance.GetCurrentInstant().InZone(zone).Date.PlusDays(1);
+        while (date.DayOfWeek != IsoDayOfWeek.Wednesday)
+        {
+            date = date.PlusDays(1);
+        }
+        return date;
+    }
+
     [Fact]
     public async Task Availability_SerializesStartsAtUtc_AsValidIsoString()
     {
         var client = _factory.CreateClient();
+        var wed = GetUpcomingWednesdayManila();
+        var wedStr = wed.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
-        // Query availability for Ramon on upcoming Wednesday (2026-12-02)
-        var res = await client.GetAsync("/api/barbers/1/availability?serviceId=1&date=2026-12-02");
+        // Query availability for Ramon on upcoming Wednesday
+        var res = await client.GetAsync($"/api/barbers/1/availability?serviceId=1&date={wedStr}");
         res.StatusCode.Should().Be(HttpStatusCode.OK);
 
         var content = await res.Content.ReadAsStringAsync();
         content.Should().Contain("startsAtIso");
-        content.Should().Contain("2026-12-02T");
+        content.Should().Contain($"{wedStr}T");
     }
 
     [Fact]
@@ -62,8 +75,9 @@ public class CommissionAndBranchArrangementTests : IClassFixture<WebApplicationF
         var juanClient = await CreateAuthenticatedClientAsync("juan@barberbook.local", "Demo@BarberBook2026!");
         var markClient = await CreateAuthenticatedClientAsync("mark@barberbook.local", "Demo@BarberBook2026!");
 
-        // Book slot for Juan: 2026-12-02 10:00 AM Manila (02:00:00Z)
-        var startsAt = "2026-12-02T02:00:00Z";
+        var zone = DateTimeZoneProviders.Tzdb["Asia/Manila"];
+        var wed = GetUpcomingWednesdayManila();
+        var startsAt = wed.At(new LocalTime(10, 0)).InZoneStrictly(zone).ToInstant().ToString();
 
         var juanBooking = await juanClient.PostAsJsonAsync("/api/appointments", new
         {
@@ -95,7 +109,9 @@ public class CommissionAndBranchArrangementTests : IClassFixture<WebApplicationF
     {
         var juanClient = await CreateAuthenticatedClientAsync("juan@barberbook.local", "Demo@BarberBook2026!");
 
-        var startsAt = "2026-12-02T03:00:00Z"; // 11:00 AM Manila on Wednesday
+        var zone = DateTimeZoneProviders.Tzdb["Asia/Manila"];
+        var wed = GetUpcomingWednesdayManila();
+        var startsAt = wed.At(new LocalTime(11, 0)).InZoneStrictly(zone).ToInstant().ToString();
 
         // Juan books Ramon at 11:00 AM
         var first = await juanClient.PostAsJsonAsync("/api/appointments", new

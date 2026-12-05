@@ -39,9 +39,13 @@ public class AppointmentsController : Controller
     {
         var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, null, cancellationToken);
 
-        var services = await _dbContext.Services
+        var rawServices = await _dbContext.Services
+            .AsNoTracking()
             .Where(s => s.IsActive)
             .OrderBy(s => s.Name)
+            .ToListAsync(cancellationToken);
+
+        var services = rawServices
             .Select(s => new PublicServiceDto
             {
                 Id = s.Id,
@@ -52,11 +56,12 @@ public class AppointmentsController : Controller
                 FormattedPrice = FormattingHelpers.FormatPeso(s.Price),
                 DurationMinutes = s.DurationMinutes
             })
-            .ToListAsync(cancellationToken);
+            .ToList();
 
+        var activeUserIds = await _dbContext.Users.AsNoTracking().Where(u => u.IsActive).Select(u => u.Id).ToListAsync(cancellationToken);
         var barbersQuery = _dbContext.Barbers
-            .Include(b => b.User)
-            .Where(b => b.IsActive && b.User.IsActive);
+            .AsNoTracking()
+            .Where(b => b.IsActive && activeUserIds.Contains(b.UserId));
         if (scopedBranchId.HasValue)
         {
             barbersQuery = barbersQuery.Where(b => b.BranchId == scopedBranchId.Value);
@@ -93,9 +98,12 @@ public class AppointmentsController : Controller
             })
             .ToListAsync(cancellationToken);
 
-        var products = await _dbContext.Products
+        var rawProducts = await _dbContext.Products
             .Where(p => p.IsActive)
             .OrderBy(p => p.Name)
+            .ToListAsync(cancellationToken);
+
+        var products = rawProducts
             .Select(p => new AdminRetailProductDto
             {
                 Id = p.Id,
@@ -103,7 +111,7 @@ public class AppointmentsController : Controller
                 Price = p.SellPrice,
                 FormattedPrice = FormattingHelpers.FormatPeso(p.SellPrice)
             })
-            .ToListAsync(cancellationToken);
+            .ToList();
 
         var todayInManila = _clock.GetCurrentInstant().InZone(_zone).Date;
         var todayStr = todayInManila.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
@@ -129,8 +137,12 @@ public class AppointmentsController : Controller
     {
         var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, null, cancellationToken);
 
-        var services = await _dbContext.Services
+        var rawServices = await _dbContext.Services
+            .AsNoTracking()
             .OrderBy(s => s.Name)
+            .ToListAsync(cancellationToken);
+
+        var services = rawServices
             .Select(s => new PublicServiceDto
             {
                 Id = s.Id,
@@ -141,7 +153,7 @@ public class AppointmentsController : Controller
                 FormattedPrice = FormattingHelpers.FormatPeso(s.Price),
                 DurationMinutes = s.DurationMinutes
             })
-            .ToListAsync(cancellationToken);
+            .ToList();
 
         var barbersQuery = _dbContext.Barbers.AsQueryable();
         if (scopedBranchId.HasValue)

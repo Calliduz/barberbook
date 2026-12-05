@@ -41,7 +41,7 @@ public class ServicesController : Controller
         if (pageSize < 1 || pageSize > 50) pageSize = 10;
 
         var query = _dbContext.Services
-            .Include(s => s.Appointments)
+            .AsNoTracking()
             .AsQueryable();
 
         // Status filter
@@ -73,28 +73,42 @@ public class ServicesController : Controller
 
         var totalCount = await query.CountAsync();
 
-        var services = await query
+        var rawServices = await query
             .OrderBy(s => s.Category)
             .ThenBy(s => s.Name)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .Select(s => new AdminServiceItemDto
-            {
-                Id = s.Id,
-                Name = s.Name,
-                Category = s.Category,
-                Description = s.Description,
-                Price = s.Price,
-                DurationMinutes = s.DurationMinutes,
-                IsActive = s.IsActive,
-                CompletedBookingsCount = s.Appointments.Count(a => a.Status == AppointmentStatus.Completed)
-            })
             .ToListAsync();
 
-        var dbCategories = await _dbContext.Services
+        var serviceIds = rawServices.Select(s => s.Id).ToList();
+        var completedCounts = serviceIds.Count > 0
+            ? (await _dbContext.Appointments
+                .AsNoTracking()
+                .Where(a => serviceIds.Contains(a.ServiceId) && a.Status == AppointmentStatus.Completed)
+                .Select(a => a.ServiceId)
+                .ToListAsync())
+                .GroupBy(id => id)
+                .ToDictionary(g => g.Key, g => g.Count())
+            : new Dictionary<int, int>();
+
+        var services = rawServices.Select(s => new AdminServiceItemDto
+        {
+            Id = s.Id,
+            Name = s.Name,
+            Category = s.Category,
+            Description = s.Description,
+            Price = s.Price,
+            DurationMinutes = s.DurationMinutes,
+            IsActive = s.IsActive,
+            CompletedBookingsCount = completedCounts.TryGetValue(s.Id, out var cnt) ? cnt : 0
+        }).ToList();
+
+        var dbCategories = (await _dbContext.Services
+            .AsNoTracking()
             .Select(s => s.Category)
+            .ToListAsync())
             .Distinct()
-            .ToListAsync();
+            .ToList();
         var defaultCategories = new[] { "Hair", "Grooming", "Color", "Spa & Massage" };
         var allCategories = defaultCategories
             .Concat(dbCategories)
@@ -103,9 +117,10 @@ public class ServicesController : Controller
             .OrderBy(c => c)
             .ToList();
 
-        var totalActive = await _dbContext.Services.CountAsync(s => s.IsActive);
+        var activePrices = await _dbContext.Services.AsNoTracking().Where(s => s.IsActive).Select(s => s.Price).ToListAsync();
+        var totalActive = activePrices.Count;
         var totalCompletedBookings = await _dbContext.Appointments.CountAsync(a => a.Status == AppointmentStatus.Completed);
-        var averagePrice = await _dbContext.Services.Where(s => s.IsActive).Select(s => (decimal?)s.Price).AverageAsync() ?? 0m;
+        var averagePrice = activePrices.Count > 0 ? activePrices.Average() : 0m;
 
         var viewModel = new ServiceListViewModel
         {
@@ -135,7 +150,7 @@ public class ServicesController : Controller
     public async Task<IActionResult> Details(int id)
     {
         var service = await _dbContext.Services
-            .Include(s => s.Appointments)
+            .AsNoTracking()
             .FirstOrDefaultAsync(s => s.Id == id);
 
         if (service == null)
@@ -144,6 +159,9 @@ public class ServicesController : Controller
                 ? NotFound(new ApiErrorResponse("NOT_FOUND", $"Service with ID {id} not found."))
                 : NotFound();
         }
+
+        var completedCount = await _dbContext.Appointments
+            .CountAsync(a => a.ServiceId == id && a.Status == AppointmentStatus.Completed);
 
         var dto = new AdminServiceItemDto
         {
@@ -154,7 +172,7 @@ public class ServicesController : Controller
             Price = service.Price,
             DurationMinutes = service.DurationMinutes,
             IsActive = service.IsActive,
-            CompletedBookingsCount = service.Appointments.Count(a => a.Status == AppointmentStatus.Completed)
+            CompletedBookingsCount = completedCount
         };
 
         if (IsJsonRequest())
@@ -166,23 +184,32 @@ public class ServicesController : Controller
     }
 
     [HttpPost("admin/services")]
-    [HttpPost("api/admin/services")]
-    public async Task<IActionResult> Create([FromBody] CreateServiceRequest? jsonRequest, [FromForm] CreateServiceRequest? formRequest)
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Create([FromForm] CreateServiceRequest request)
     {
-        var request = jsonRequest ?? formRequest ?? new CreateServiceRequest();
+        return await ProcessCreateAsync(request, isApi: false);
+    }
 
+    [HttpPost("api/admin/services")]
+    public async Task<IActionResult> CreateApi([FromBody] CreateServiceRequest request)
+    {
+        return await ProcessCreateAsync(request, isApi: true);
+    }
+
+    private async Task<IActionResult> ProcessCreateAsync(CreateServiceRequest request, bool isApi)
+    {
         // 1. FluentValidation
         var validationResult = await _createValidator.ValidateAsync(request);
         if (!validationResult.IsValid)
         {
             var errors = validationResult.Errors.ToDictionary(e => e.PropertyName, e => e.ErrorMessage);
-            if (IsJsonRequest())
+            if (isApi)
             {
                 return BadRequest(new ApiErrorResponse("VALIDATION_ERROR", "Validation failed.", errors));
             }
 
-            TempData["Error"] = TempData["ErrorMessage"] = string.Join(" ", validationResult.Errors.Select(e => e.ErrorMessage));
-            return RedirectToAction(nameof(Index));
+            TempData["ErrorMessage"] = string.Join(" ", validationResult.Errors.Select(e => e.ErrorMessage));
+            return Redirect("/admin/services");
         }
 
         // 2. Create Service
@@ -211,40 +238,49 @@ public class ServicesController : Controller
             CompletedBookingsCount = 0
         };
 
-        if (IsJsonRequest())
+        if (isApi)
         {
             return CreatedAtAction(nameof(Details), new { id = service.Id }, resultDto);
         }
 
-        TempData["Success"] = TempData["SuccessMessage"] = $"Service '{service.Name}' created successfully.";
-        return RedirectToAction(nameof(Index));
+        TempData["SuccessMessage"] = $"Service '{service.Name}' created successfully.";
+        return Redirect("/admin/services");
     }
 
     [HttpPost("admin/services/{id:int}/edit")]
-    [HttpPut("api/admin/services/{id:int}")]
-    public async Task<IActionResult> Update(int id, [FromBody] UpdateServiceRequest? jsonRequest, [FromForm] UpdateServiceRequest? formRequest)
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Update(int id, [FromForm] UpdateServiceRequest request)
     {
-        var request = jsonRequest ?? formRequest ?? new UpdateServiceRequest();
+        return await ProcessUpdateAsync(id, request, isApi: false);
+    }
 
+    [HttpPut("api/admin/services/{id:int}")]
+    public async Task<IActionResult> UpdateApi(int id, [FromBody] UpdateServiceRequest request)
+    {
+        return await ProcessUpdateAsync(id, request, isApi: true);
+    }
+
+    private async Task<IActionResult> ProcessUpdateAsync(int id, UpdateServiceRequest request, bool isApi)
+    {
         // 1. FluentValidation
         var validationResult = await _updateValidator.ValidateAsync(request);
         if (!validationResult.IsValid)
         {
             var errors = validationResult.Errors.ToDictionary(e => e.PropertyName, e => e.ErrorMessage);
-            if (IsJsonRequest())
+            if (isApi)
             {
                 return BadRequest(new ApiErrorResponse("VALIDATION_ERROR", "Validation failed.", errors));
             }
 
-            TempData["Error"] = TempData["ErrorMessage"] = string.Join(" ", validationResult.Errors.Select(e => e.ErrorMessage));
-            return RedirectToAction(nameof(Index));
+            TempData["ErrorMessage"] = string.Join(" ", validationResult.Errors.Select(e => e.ErrorMessage));
+            return Redirect("/admin/services");
         }
 
         // 2. Find Service
         var service = await _dbContext.Services.FindAsync(id);
         if (service == null)
         {
-            return IsJsonRequest()
+            return isApi
                 ? NotFound(new ApiErrorResponse("NOT_FOUND", $"Service with ID {id} not found."))
                 : NotFound();
         }
@@ -269,13 +305,13 @@ public class ServicesController : Controller
             IsActive = service.IsActive
         };
 
-        if (IsJsonRequest())
+        if (isApi)
         {
             return Ok(resultDto);
         }
 
-        TempData["Success"] = TempData["SuccessMessage"] = $"Service '{service.Name}' updated successfully.";
-        return RedirectToAction(nameof(Index));
+        TempData["SuccessMessage"] = $"Service '{service.Name}' updated successfully.";
+        return Redirect("/admin/services");
     }
 
     [HttpPost("admin/services/{id:int}/toggle-status")]
@@ -300,14 +336,25 @@ public class ServicesController : Controller
             return Ok(new { serviceId = service.Id, isActive = service.IsActive, message = $"Service '{service.Name}' has been {statusText}." });
         }
 
-        TempData["Success"] = TempData["SuccessMessage"] = $"Service '{service.Name}' has been {statusText}.";
-        return RedirectToAction(nameof(Index));
+        TempData["SuccessMessage"] = $"Service '{service.Name}' has been {statusText}.";
+        return Redirect("/admin/services");
     }
 
     private bool IsJsonRequest()
     {
-        return Request.Path.StartsWithSegments("/api") ||
-               Request.Headers.Accept.ToString().Contains("application/json");
+        var accept = Request.Headers.Accept.ToString();
+        if (accept.Contains("text/html"))
+        {
+            return false;
+        }
+
+        var path = Request.Path.Value ?? string.Empty;
+        var contentType = Request.ContentType ?? string.Empty;
+
+        return path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase) ||
+               path.Equals("/api", StringComparison.OrdinalIgnoreCase) ||
+               accept.Contains("application/json") ||
+               contentType.Contains("application/json");
     }
 }
 

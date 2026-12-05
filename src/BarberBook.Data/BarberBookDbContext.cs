@@ -1,10 +1,69 @@
+using System.Collections.Concurrent;
 using BarberBook.Data.Entities;
 using BarberBook.Data.Enums;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Microsoft.EntityFrameworkCore.ValueGeneration;
+using MongoDB.Bson;
+using MongoDB.Driver;
+using MongoDB.EntityFrameworkCore.Extensions;
+using NodaTime;
+using NodaTime.Text;
 
 namespace BarberBook.Data;
+
+public class MongoDbSequentialIdValueGenerator : ValueGenerator<int>
+{
+    public override bool GeneratesTemporaryValues => false;
+
+    public override int Next(EntityEntry entry)
+    {
+        if (entry.Context is BarberBookDbContext db)
+        {
+            var collectionName = entry.Metadata.GetCollectionName()
+                ?? entry.Metadata.GetTableName()
+                ?? entry.Metadata.ClrType.Name;
+            return db.GetNextSequenceValue(collectionName);
+        }
+        return 0;
+    }
+}
+
+public class InstantToIsoConverter : ValueConverter<Instant, string>
+{
+    public InstantToIsoConverter()
+        : base(
+            v => v.ToString(),
+            v => Instant.FromDateTimeOffset(DateTimeOffset.Parse(v)))
+    {
+    }
+}
+
+public class LocalTimeToIsoConverter : ValueConverter<LocalTime, string>
+{
+    private static readonly LocalTimePattern Pattern = LocalTimePattern.ExtendedIso;
+    public LocalTimeToIsoConverter()
+        : base(
+            v => Pattern.Format(v),
+            v => Pattern.Parse(v).Value)
+    {
+    }
+}
+
+public class LocalDateToIsoConverter : ValueConverter<LocalDate, string>
+{
+    private static readonly LocalDatePattern Pattern = LocalDatePattern.Iso;
+    public LocalDateToIsoConverter()
+        : base(
+            v => Pattern.Format(v),
+            v => Pattern.Parse(v).Value)
+    {
+    }
+}
 
 public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRole<int>, int>
 {
@@ -26,9 +85,266 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
     public DbSet<Branch> Branches => Set<Branch>();
     public DbSet<DailyCashCount> DailyCashCounts => Set<DailyCashCount>();
 
-    public BarberBookDbContext(DbContextOptions<BarberBookDbContext> options)
+    private readonly IMongoClient? _mongoClient;
+    private readonly string _databaseName;
+    private static readonly ConcurrentDictionary<string, int> _localFallbacks = new();
+    private static readonly object _sequenceLock = new();
+
+    public BarberBookDbContext(
+        DbContextOptions<BarberBookDbContext> options,
+        IMongoClient? mongoClient = null)
         : base(options)
     {
+        _mongoClient = mongoClient;
+        _databaseName = Environment.GetEnvironmentVariable("MONGODB_DB_NAME") ?? "barberbook";
+    }
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        base.OnConfiguring(optionsBuilder);
+        optionsBuilder.ConfigureWarnings(w => w.Ignore(CoreEventId.ManyServiceProvidersCreatedWarning));
+    }
+
+    /// <summary>
+    /// Idempotently backfills required V1 fields on pre-existing MongoDB documents
+    /// so EF Core materialization never throws on missing BSON elements.
+    /// </summary>
+    public async Task EnsureMongoSchemaBackfillAsync(CancellationToken cancellationToken = default)
+    {
+        if (_mongoClient == null) return;
+
+        var db = _mongoClient.GetDatabase(_databaseName);
+
+        var services = db.GetCollection<BsonDocument>("services");
+        await services.UpdateManyAsync(
+            Builders<BsonDocument>.Filter.Or(
+                Builders<BsonDocument>.Filter.Exists("category", false),
+                Builders<BsonDocument>.Filter.Eq("category", BsonNull.Value),
+                Builders<BsonDocument>.Filter.Eq("category", "")),
+            Builders<BsonDocument>.Update.Set("category", "Hair"),
+            cancellationToken: cancellationToken);
+
+        var appts = db.GetCollection<BsonDocument>("appointments");
+        await appts.UpdateManyAsync(
+            Builders<BsonDocument>.Filter.Or(
+                Builders<BsonDocument>.Filter.Exists("payment_method", false),
+                Builders<BsonDocument>.Filter.Eq("payment_method", BsonNull.Value),
+                Builders<BsonDocument>.Filter.Eq("payment_method", "")),
+            Builders<BsonDocument>.Update.Set("payment_method", "Cash"),
+            cancellationToken: cancellationToken);
+        await appts.UpdateManyAsync(
+            Builders<BsonDocument>.Filter.Or(
+                Builders<BsonDocument>.Filter.Exists("discount_amount", false),
+                Builders<BsonDocument>.Filter.Eq("discount_amount", BsonNull.Value)),
+            Builders<BsonDocument>.Update.Set("discount_amount", new BsonDecimal128(0m)),
+            cancellationToken: cancellationToken);
+
+        var sales = db.GetCollection<BsonDocument>("product_sales");
+        await sales.UpdateManyAsync(
+            Builders<BsonDocument>.Filter.Or(
+                Builders<BsonDocument>.Filter.Exists("payment_method", false),
+                Builders<BsonDocument>.Filter.Eq("payment_method", BsonNull.Value),
+                Builders<BsonDocument>.Filter.Eq("payment_method", "")),
+            Builders<BsonDocument>.Update.Set("payment_method", "Cash"),
+            cancellationToken: cancellationToken);
+        await sales.UpdateManyAsync(
+            Builders<BsonDocument>.Filter.Or(
+                Builders<BsonDocument>.Filter.Exists("discount_amount", false),
+                Builders<BsonDocument>.Filter.Eq("discount_amount", BsonNull.Value)),
+            Builders<BsonDocument>.Update.Set("discount_amount", new BsonDecimal128(0m)),
+            cancellationToken: cancellationToken);
+        await sales.UpdateManyAsync(
+            Builders<BsonDocument>.Filter.Or(
+                Builders<BsonDocument>.Filter.Exists("is_voided", false),
+                Builders<BsonDocument>.Filter.Eq("is_voided", BsonNull.Value)),
+            Builders<BsonDocument>.Update.Set("is_voided", false),
+            cancellationToken: cancellationToken);
+
+        // Purge orphaned status histories whose appointment no longer exists & sync counters >= max(_id)
+        var existingApptIds = await appts.Find(Builders<BsonDocument>.Filter.Empty)
+            .Project(Builders<BsonDocument>.Projection.Include("_id"))
+            .ToListAsync(cancellationToken);
+        var apptIdSet = existingApptIds
+            .Where(d => d.Contains("_id") && d["_id"].IsInt32)
+            .Select(d => d["_id"].AsInt32)
+            .ToList();
+
+        var statusHistory = db.GetCollection<BsonDocument>("status_history");
+        if (apptIdSet.Count > 0)
+        {
+            await statusHistory.DeleteManyAsync(
+                Builders<BsonDocument>.Filter.Nin("appointment_id", apptIdSet),
+                cancellationToken: cancellationToken);
+        }
+
+        var counters = db.GetCollection<BsonDocument>("counters");
+        var collectionsToSync = new[]
+        {
+            "users", "roles", "user_roles", "user_claims", "role_claims",
+            "branches", "barbers", "services",
+            "working_hours", "days_off", "appointments", "status_history",
+            "products", "stock_movements", "equipment", "equipment_assignments",
+            "equipment_checks", "purchases", "purchase_items", "product_sales",
+            "product_sale_items", "daily_cash_counts"
+        };
+        foreach (var colName in collectionsToSync)
+        {
+            var col = db.GetCollection<BsonDocument>(colName);
+            var maxDoc = await col.Find(Builders<BsonDocument>.Filter.Empty)
+                .Sort(Builders<BsonDocument>.Sort.Descending("_id"))
+                .Limit(1)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (maxDoc != null && maxDoc.TryGetValue("_id", out var idVal) && idVal.IsInt32)
+            {
+                await counters.UpdateOneAsync(
+                    Builders<BsonDocument>.Filter.Eq("_id", colName),
+                    Builders<BsonDocument>.Update.Max("seq", idVal.AsInt32),
+                    new UpdateOptions { IsUpsert = true },
+                    cancellationToken);
+            }
+        }
+    }
+
+    public int GetNextSequenceValue(string collectionName)
+    {
+        if (_mongoClient != null)
+        {
+            try
+            {
+                var db = _mongoClient.GetDatabase(_databaseName);
+                var counters = db.GetCollection<BsonDocument>("counters");
+                var filter = Builders<BsonDocument>.Filter.Eq("_id", collectionName);
+                var update = Builders<BsonDocument>.Update.Inc("seq", 1);
+                var opts = new FindOneAndUpdateOptions<BsonDocument>
+                {
+                    IsUpsert = true,
+                    ReturnDocument = ReturnDocument.After
+                };
+                var doc = counters.FindOneAndUpdate(filter, update, opts);
+                return doc["seq"].AsInt32;
+            }
+            catch
+            {
+                // Fallback to local sequence if database operation fails
+            }
+        }
+
+        lock (_sequenceLock)
+        {
+            var current = _localFallbacks.GetOrAdd(collectionName, 2000);
+            _localFallbacks[collectionName] = current + 1;
+            return current + 1;
+        }
+    }
+
+    public async Task<int> GetNextSequenceValueAsync(string collectionName, CancellationToken cancellationToken = default)
+    {
+        if (_mongoClient != null)
+        {
+            try
+            {
+                var db = _mongoClient.GetDatabase(_databaseName);
+                var counters = db.GetCollection<BsonDocument>("counters");
+                var filter = Builders<BsonDocument>.Filter.Eq("_id", collectionName);
+                var update = Builders<BsonDocument>.Update.Inc("seq", 1);
+                var opts = new FindOneAndUpdateOptions<BsonDocument>
+                {
+                    IsUpsert = true,
+                    ReturnDocument = ReturnDocument.After
+                };
+                var doc = await counters.FindOneAndUpdateAsync(filter, update, opts, cancellationToken);
+                return doc["seq"].AsInt32;
+            }
+            catch
+            {
+                // Fallback to local sequence if database operation fails
+            }
+        }
+
+        lock (_sequenceLock)
+        {
+            var current = _localFallbacks.GetOrAdd(collectionName, 2000);
+            _localFallbacks[collectionName] = current + 1;
+            return Task.FromResult(current + 1).Result;
+        }
+    }
+
+    private void AssignSequentialIds()
+    {
+        if (Database.IsRelational()) return;
+
+        var addedEntries = ChangeTracker.Entries()
+            .Where(e => e.State == EntityState.Added)
+            .ToList();
+
+        if (addedEntries.Count == 0) return;
+
+        foreach (var entry in addedEntries)
+        {
+            var pk = entry.Metadata.FindPrimaryKey();
+            if (pk != null && pk.Properties.Count == 1 && pk.Properties[0].ClrType == typeof(int))
+            {
+                var prop = entry.Property(pk.Properties[0].Name);
+                if (prop.CurrentValue is int val && val <= 0)
+                {
+                    var collectionName = entry.Metadata.GetCollectionName() ?? entry.Metadata.GetTableName() ?? entry.Metadata.ClrType.Name;
+                    var nextId = GetNextSequenceValue(collectionName);
+                    prop.CurrentValue = nextId;
+                }
+            }
+        }
+    }
+
+    private async Task AssignSequentialIdsAsync(CancellationToken cancellationToken)
+    {
+        if (Database.IsRelational()) return;
+
+        var addedEntries = ChangeTracker.Entries()
+            .Where(e => e.State == EntityState.Added)
+            .ToList();
+
+        if (addedEntries.Count == 0) return;
+
+        foreach (var entry in addedEntries)
+        {
+            var pk = entry.Metadata.FindPrimaryKey();
+            if (pk != null && pk.Properties.Count == 1 && pk.Properties[0].ClrType == typeof(int))
+            {
+                var prop = entry.Property(pk.Properties[0].Name);
+                if (prop.CurrentValue is int val && val <= 0)
+                {
+                    var collectionName = entry.Metadata.GetCollectionName() ?? entry.Metadata.GetTableName() ?? entry.Metadata.ClrType.Name;
+                    var nextId = await GetNextSequenceValueAsync(collectionName, cancellationToken);
+                    prop.CurrentValue = nextId;
+                }
+            }
+        }
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        AssignSequentialIds();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        await AssignSequentialIdsAsync(cancellationToken);
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        base.ConfigureConventions(configurationBuilder);
+
+        configurationBuilder.Properties<Instant>()
+            .HaveConversion<InstantToIsoConverter>();
+
+        configurationBuilder.Properties<LocalTime>()
+            .HaveConversion<LocalTimeToIsoConverter>();
+
+        configurationBuilder.Properties<LocalDate>()
+            .HaveConversion<LocalDateToIsoConverter>();
     }
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -216,9 +532,9 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
             entity.Property(e => e.AppointmentId).HasColumnName("appointment_id").IsRequired();
             entity.Property(e => e.FromStatus)
                 .HasColumnName("from_status")
-                .HasConversion(
-                    v => v.HasValue ? v.Value.ToString().ToLowerInvariant() : null,
-                    v => !string.IsNullOrEmpty(v) ? Enum.Parse<AppointmentStatus>(v, true) : (AppointmentStatus?)null)
+                .HasConversion(new ValueConverter<AppointmentStatus, string>(
+                    v => v.ToString().ToLowerInvariant(),
+                    v => Enum.Parse<AppointmentStatus>(v, true)))
                 .HasMaxLength(20);
             entity.Property(e => e.ToStatus)
                 .HasColumnName("to_status")
@@ -581,5 +897,38 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
 
             entity.HasIndex(e => new { e.Date, e.BranchId });
         });
+
+        // Global MongoDB mapping conventions: table -> collection, single PK -> _id, columns -> elements
+        foreach (var entity in builder.Model.GetEntityTypes())
+        {
+            var tableName = entity.GetTableName();
+            if (!string.IsNullOrEmpty(tableName))
+            {
+                entity.SetCollectionName(tableName);
+            }
+
+            var pkProps = entity.FindPrimaryKey()?.Properties;
+            var hasSinglePk = pkProps != null && pkProps.Count == 1;
+            var singlePkProp = hasSinglePk ? pkProps![0] : null;
+
+            if (hasSinglePk && singlePkProp!.ClrType == typeof(int))
+            {
+                singlePkProp.ValueGenerated = Microsoft.EntityFrameworkCore.Metadata.ValueGenerated.OnAdd;
+                singlePkProp.SetValueGeneratorFactory((_, _) => new MongoDbSequentialIdValueGenerator());
+            }
+
+            foreach (var prop in entity.GetProperties())
+            {
+                var colName = prop.GetColumnName();
+                if (prop == singlePkProp)
+                {
+                    prop.SetElementName("_id");
+                }
+                else if (!string.IsNullOrEmpty(colName))
+                {
+                    prop.SetElementName(colName);
+                }
+            }
+        }
     }
 }

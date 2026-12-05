@@ -1,6 +1,7 @@
 using BarberBook.Data;
 using BarberBook.Data.Entities;
 using BarberBook.Data.Enums;
+using BarberBook.Data.Extensions;
 using BarberBook.Web.Common;
 using BarberBook.Web.Models.Admin;
 using BarberBook.Web.Services;
@@ -61,8 +62,7 @@ public class BarbersController : Controller
         var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User);
 
         var query = _dbContext.Barbers
-            .Include(b => b.User)
-            .Include(b => b.Appointments)
+            .AsNoTracking()
             .AsQueryable();
 
         if (scopedBranchId.HasValue)
@@ -73,27 +73,35 @@ public class BarbersController : Controller
         // Status filter
         if (status.Equals("active", StringComparison.OrdinalIgnoreCase))
         {
-            query = query.Where(b => b.IsActive && b.User.IsActive);
+            var activeUserIds = await _dbContext.Users.AsNoTracking().Where(u => u.IsActive).Select(u => u.Id).ToListAsync();
+            query = query.Where(b => b.IsActive && activeUserIds.Contains(b.UserId));
         }
         else if (status.Equals("inactive", StringComparison.OrdinalIgnoreCase))
         {
-            query = query.Where(b => !b.IsActive || !b.User.IsActive);
+            var inactiveUserIds = await _dbContext.Users.AsNoTracking().Where(u => !u.IsActive).Select(u => u.Id).ToListAsync();
+            query = query.Where(b => !b.IsActive || inactiveUserIds.Contains(b.UserId));
         }
 
         // Search query
         if (!string.IsNullOrWhiteSpace(q))
         {
             var search = q.Trim().ToLower();
+            var matchingUserIds = await _dbContext.Users.AsNoTracking()
+                .Where(u => u.FullName.ToLower().Contains(search) || (u.Email != null && u.Email.ToLower().Contains(search)))
+                .Select(u => u.Id)
+                .ToListAsync();
+
             query = query.Where(b =>
                 b.DisplayName.ToLower().Contains(search) ||
-                b.User.FullName.ToLower().Contains(search) ||
-                (b.User.Email != null && b.User.Email.ToLower().Contains(search)) ||
+                matchingUserIds.Contains(b.UserId) ||
                 (b.Specialties != null && b.Specialties.ToLower().Contains(search)));
         }
 
         var totalCount = await query.CountAsync();
 
-        var branchesQuery = _dbContext.Branches.Where(br => br.IsActive);
+        var branchesQuery = _dbContext.Branches
+            .AsNoTracking()
+            .Where(br => br.IsActive);
         if (scopedBranchId.HasValue)
         {
             branchesQuery = branchesQuery.Where(br => br.Id == scopedBranchId.Value);
@@ -104,35 +112,61 @@ public class BarbersController : Controller
             .Select(br => new BranchOptionDto { Id = br.Id, Name = br.Name })
             .ToListAsync();
 
-        var barbers = await query
+        var rawBarbers = await query
             .OrderBy(b => b.DisplayName)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .Select(b => new AdminBarberItemDto
-            {
-                Id = b.Id,
-                UserId = b.UserId,
-                FullName = b.User.FullName,
-                Email = b.User.Email ?? string.Empty,
-                PhoneNumber = b.User.PhoneNumber,
-                DisplayName = b.DisplayName,
-                Bio = b.Bio,
-                PhotoUrl = b.PhotoUrl,
-                Specialties = b.Specialties,
-                BranchId = b.BranchId,
-                BranchName = b.Branch != null ? b.Branch.Name : null,
-                CommissionRate = b.CommissionRate,
-                IsActive = b.IsActive && b.User.IsActive,
-                CompletedAppointmentsCount = b.Appointments.Count(a => a.Status == AppointmentStatus.Completed)
-            })
             .ToListAsync();
 
+        await _dbContext.HydrateBarbersAsync(rawBarbers, includeUser: true, includeBranch: true);
+
+        var activeStatUserIds = await _dbContext.Users.AsNoTracking().Where(u => u.IsActive).Select(u => u.Id).ToListAsync();
         var totalActive = scopedBranchId.HasValue
-            ? await _dbContext.Barbers.CountAsync(b => b.BranchId == scopedBranchId.Value && b.IsActive && b.User.IsActive)
-            : await _dbContext.Barbers.CountAsync(b => b.IsActive && b.User.IsActive);
-        var totalCompletedCuts = scopedBranchId.HasValue
-            ? await _dbContext.Appointments.CountAsync(a => a.Status == AppointmentStatus.Completed && (a.BranchId == scopedBranchId.Value || a.Barber.BranchId == scopedBranchId.Value))
-            : await _dbContext.Appointments.CountAsync(a => a.Status == AppointmentStatus.Completed);
+            ? await _dbContext.Barbers.CountAsync(b => b.BranchId == scopedBranchId.Value && b.IsActive && activeStatUserIds.Contains(b.UserId))
+            : await _dbContext.Barbers.CountAsync(b => b.IsActive && activeStatUserIds.Contains(b.UserId));
+
+        int totalCompletedCuts;
+        if (scopedBranchId.HasValue)
+        {
+            var scopedBarberIds = await _dbContext.Barbers
+                .AsNoTracking()
+                .Where(b => b.BranchId == scopedBranchId.Value)
+                .Select(b => b.Id)
+                .ToListAsync();
+            totalCompletedCuts = await _dbContext.Appointments.CountAsync(a =>
+                a.Status == AppointmentStatus.Completed &&
+                (a.BranchId == scopedBranchId.Value || scopedBarberIds.Contains(a.BarberId)));
+        }
+        else
+        {
+            totalCompletedCuts = await _dbContext.Appointments.CountAsync(a => a.Status == AppointmentStatus.Completed);
+        }
+
+        var barberIds = rawBarbers.Select(b => b.Id).ToList();
+        var completedCounts = (await _dbContext.Appointments
+            .AsNoTracking()
+            .Where(a => barberIds.Contains(a.BarberId) && a.Status == AppointmentStatus.Completed)
+            .Select(a => a.BarberId)
+            .ToListAsync())
+            .GroupBy(id => id)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var barbers = rawBarbers.Select(b => new AdminBarberItemDto
+        {
+            Id = b.Id,
+            UserId = b.UserId,
+            FullName = b.User?.FullName ?? string.Empty,
+            Email = b.User?.Email ?? string.Empty,
+            DisplayName = b.DisplayName,
+            Bio = b.Bio,
+            PhotoUrl = b.PhotoUrl,
+            Specialties = b.Specialties,
+            BranchId = b.BranchId,
+            BranchName = b.Branch != null ? b.Branch.Name : null,
+            CommissionRate = b.CommissionRate,
+            IsActive = b.IsActive && (b.User?.IsActive ?? false),
+            CompletedAppointmentsCount = completedCounts.TryGetValue(b.Id, out var cnt) ? cnt : 0
+        }).ToList();
 
         var viewModel = new BarberListViewModel
         {
@@ -160,8 +194,7 @@ public class BarbersController : Controller
     public async Task<IActionResult> Details(int id)
     {
         var barber = await _dbContext.Barbers
-            .Include(b => b.User)
-            .Include(b => b.Appointments)
+            .AsNoTracking()
             .FirstOrDefaultAsync(b => b.Id == id);
 
         if (barber == null)
@@ -178,18 +211,26 @@ public class BarbersController : Controller
                 : Forbid();
         }
 
+        await _dbContext.HydrateBarbersAsync(new[] { barber }, includeUser: true, includeBranch: true);
+
+        var completedCount = await _dbContext.Appointments
+            .CountAsync(a => a.BarberId == id && a.Status == AppointmentStatus.Completed);
+
         var dto = new AdminBarberItemDto
         {
             Id = barber.Id,
             UserId = barber.UserId,
-            FullName = barber.User.FullName,
-            Email = barber.User.Email ?? string.Empty,
+            FullName = barber.User?.FullName ?? string.Empty,
+            Email = barber.User?.Email ?? string.Empty,
             DisplayName = barber.DisplayName,
             Bio = barber.Bio,
             PhotoUrl = barber.PhotoUrl,
             Specialties = barber.Specialties,
-            IsActive = barber.IsActive && barber.User.IsActive,
-            CompletedAppointmentsCount = barber.Appointments.Count(a => a.Status == AppointmentStatus.Completed)
+            BranchId = barber.BranchId,
+            BranchName = barber.Branch != null ? barber.Branch.Name : null,
+            CommissionRate = barber.CommissionRate,
+            IsActive = barber.IsActive && (barber.User?.IsActive ?? false),
+            CompletedAppointmentsCount = completedCount
         };
 
         if (IsJsonRequest())
@@ -298,15 +339,13 @@ public class BarbersController : Controller
         if (!validationResult.IsValid)
         {
             var errors = validationResult.Errors.ToDictionary(e => e.PropertyName, e => e.ErrorMessage);
-            if (isApi || IsJsonRequest())
+            if (isApi)
             {
                 return BadRequest(new ApiErrorResponse("VALIDATION_ERROR", "Validation failed.", errors));
             }
 
-            var errMsg = string.Join(" ", validationResult.Errors.Select(e => e.ErrorMessage));
-            TempData["Error"] = errMsg;
-            TempData["ErrorMessage"] = errMsg;
-            return RedirectToAction(nameof(Index));
+            TempData["ErrorMessage"] = string.Join(" ", validationResult.Errors.Select(e => e.ErrorMessage));
+            return Redirect("/admin/barbers");
         }
 
         // 2. Duplicate Email Check
@@ -314,15 +353,13 @@ public class BarbersController : Controller
         var existingUser = await _userManager.FindByEmailAsync(cleanEmail);
         if (existingUser != null)
         {
-            if (isApi || IsJsonRequest())
+            if (isApi)
             {
                 return BadRequest(new ApiErrorResponse("DUPLICATE_EMAIL", $"An account with email '{cleanEmail}' already exists."));
             }
 
-            var errMsg = $"An account with email '{cleanEmail}' already exists.";
-            TempData["Error"] = errMsg;
-            TempData["ErrorMessage"] = errMsg;
-            return RedirectToAction(nameof(Index));
+            TempData["ErrorMessage"] = $"An account with email '{cleanEmail}' already exists.";
+            return Redirect("/admin/barbers");
         }
 
         // 3. Create ApplicationUser
@@ -332,7 +369,6 @@ public class BarbersController : Controller
             UserName = cleanEmail,
             Email = cleanEmail,
             FullName = resolvedFullName,
-            PhoneNumber = string.IsNullOrWhiteSpace(request.PhoneNumber) ? null : request.PhoneNumber.Trim(),
             Role = UserRole.Barber,
             IsActive = true,
             CreatedAt = _clock.GetCurrentInstant()
@@ -342,14 +378,13 @@ public class BarbersController : Controller
         if (!identityResult.Succeeded)
         {
             var errorMsg = string.Join(" ", identityResult.Errors.Select(e => e.Description));
-            if (isApi || IsJsonRequest())
+            if (isApi)
             {
                 return BadRequest(new ApiErrorResponse("IDENTITY_ERROR", errorMsg));
             }
 
-            TempData["Error"] = errorMsg;
             TempData["ErrorMessage"] = errorMsg;
-            return RedirectToAction(nameof(Index));
+            return Redirect("/admin/barbers");
         }
 
         await _userManager.AddToRoleAsync(user, "Barber");
@@ -383,7 +418,6 @@ public class BarbersController : Controller
             UserId = user.Id,
             FullName = user.FullName,
             Email = user.Email,
-            PhoneNumber = user.PhoneNumber,
             DisplayName = barber.DisplayName,
             Bio = barber.Bio,
             PhotoUrl = barber.PhotoUrl,
@@ -394,15 +428,13 @@ public class BarbersController : Controller
             CompletedAppointmentsCount = 0
         };
 
-        if (isApi || IsJsonRequest())
+        if (isApi)
         {
             return CreatedAtAction(nameof(Details), new { id = barber.Id }, resultDto);
         }
 
-        var successMsg = $"Barber account for '{barber.DisplayName}' created successfully.";
-        TempData["Success"] = successMsg;
-        TempData["SuccessMessage"] = successMsg;
-        return RedirectToAction(nameof(Index));
+        TempData["SuccessMessage"] = $"Barber account for {barber.DisplayName} created successfully.";
+        return Redirect("/admin/barbers");
     }
 
     [HttpPost("admin/barbers/{id:int}/edit")]
@@ -429,23 +461,22 @@ public class BarbersController : Controller
         if (!validationResult.IsValid)
         {
             var errors = validationResult.Errors.ToDictionary(e => e.PropertyName, e => e.ErrorMessage);
-            if (isApi || IsJsonRequest())
+            if (isApi)
             {
                 return BadRequest(new ApiErrorResponse("VALIDATION_ERROR", "Validation failed.", errors));
             }
 
             TempData["ErrorMessage"] = string.Join(" ", validationResult.Errors.Select(e => e.ErrorMessage));
-            return RedirectToAction(nameof(Index));
+            return Redirect("/admin/barbers");
         }
 
         // 2. Find barber
         var barber = await _dbContext.Barbers
-            .Include(b => b.User)
             .FirstOrDefaultAsync(b => b.Id == id);
 
         if (barber == null)
         {
-            return (isApi || IsJsonRequest())
+            return isApi
                 ? NotFound(new ApiErrorResponse("NOT_FOUND", $"Barber with ID {id} not found."))
                 : NotFound();
         }
@@ -456,6 +487,9 @@ public class BarbersController : Controller
                 ? StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN", "Branch managers can only edit barbers in their assigned branch."))
                 : Forbid();
         }
+
+        var barberUser = await _userManager.FindByIdAsync(barber.UserId.ToString());
+        if (barberUser != null) barber.User = barberUser;
 
         // 3. Update barber & user details
         barber.DisplayName = request.DisplayName.Trim();
@@ -476,10 +510,6 @@ public class BarbersController : Controller
         }
 
         barber.User.FullName = request.ResolvedFullName;
-        if (request.PhoneNumber != null)
-        {
-            barber.User.PhoneNumber = string.IsNullOrWhiteSpace(request.PhoneNumber) ? null : request.PhoneNumber.Trim();
-        }
 
         await _dbContext.SaveChangesAsync();
 
@@ -489,7 +519,6 @@ public class BarbersController : Controller
             UserId = barber.UserId,
             FullName = barber.User.FullName,
             Email = barber.User.Email ?? string.Empty,
-            PhoneNumber = barber.User.PhoneNumber,
             DisplayName = barber.DisplayName,
             Bio = barber.Bio,
             PhotoUrl = barber.PhotoUrl,
@@ -499,53 +528,68 @@ public class BarbersController : Controller
             IsActive = barber.IsActive && barber.User.IsActive
         };
 
-        if (isApi || IsJsonRequest())
+        if (isApi)
         {
             return Ok(resultDto);
         }
 
-        var updateMsg = $"Barber profile for '{barber.DisplayName}' updated successfully.";
-        TempData["Success"] = updateMsg;
-        TempData["SuccessMessage"] = updateMsg;
-        return RedirectToAction(nameof(Index));
+        TempData["SuccessMessage"] = $"Barber profile for {barber.DisplayName} updated successfully.";
+        return Redirect("/admin/barbers");
     }
 
     [HttpPost("admin/barbers/{id:int}/reset-password")]
-    [HttpPost("api/admin/barbers/{id:int}/reset-password")]
-    public async Task<IActionResult> ResetPassword(int id, [FromBody] ResetBarberPasswordRequest? jsonRequest, [FromForm] ResetBarberPasswordRequest? formRequest)
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ResetPassword(int id, [FromForm] ResetBarberPasswordRequest request)
     {
-        var request = jsonRequest ?? formRequest ?? new ResetBarberPasswordRequest();
+        return await ProcessResetPasswordAsync(id, request, isApi: false);
+    }
 
+    [HttpPost("api/admin/barbers/{id:int}/reset-password")]
+    public async Task<IActionResult> ResetPasswordApi(int id, [FromBody] ResetBarberPasswordRequest request)
+    {
+        return await ProcessResetPasswordAsync(id, request, isApi: true);
+    }
+
+    private async Task<IActionResult> ProcessResetPasswordAsync(int id, ResetBarberPasswordRequest request, bool isApi)
+    {
         var validationResult = await _resetPasswordValidator.ValidateAsync(request);
         if (!validationResult.IsValid)
         {
             var errors = validationResult.Errors.ToDictionary(e => e.PropertyName, e => e.ErrorMessage);
-            if (IsJsonRequest())
+            if (isApi)
             {
                 return BadRequest(new ApiErrorResponse("VALIDATION_ERROR", "Validation failed.", errors));
             }
 
             TempData["ErrorMessage"] = string.Join(" ", validationResult.Errors.Select(e => e.ErrorMessage));
-            return RedirectToAction(nameof(Index));
+            return Redirect("/admin/barbers");
         }
 
         var barber = await _dbContext.Barbers
-            .Include(b => b.User)
             .FirstOrDefaultAsync(b => b.Id == id);
 
         if (barber == null)
         {
-            return IsJsonRequest()
+            return isApi
                 ? NotFound(new ApiErrorResponse("NOT_FOUND", $"Barber with ID {id} not found."))
                 : NotFound();
         }
 
         if (!await _branchScopeService.CanAccessBranchAsync(User, barber.BranchId))
         {
-            return IsJsonRequest()
+            return (isApi || IsJsonRequest())
                 ? StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN", "Branch managers can only view barbers in their assigned branch."))
                 : Forbid();
         }
+
+        var barberUser = await _userManager.FindByIdAsync(barber.UserId.ToString());
+        if (barberUser == null)
+        {
+            return isApi
+                ? NotFound(new ApiErrorResponse("NOT_FOUND", "User account not found."))
+                : NotFound();
+        }
+        barber.User = barberUser;
 
         var token = await _userManager.GeneratePasswordResetTokenAsync(barber.User);
         var result = await _userManager.ResetPasswordAsync(barber.User, token, request.NewPassword);
@@ -553,25 +597,22 @@ public class BarbersController : Controller
         if (!result.Succeeded)
         {
             var errorMsg = string.Join(" ", result.Errors.Select(e => e.Description));
-            if (IsJsonRequest())
+            if (isApi)
             {
                 return BadRequest(new ApiErrorResponse("PASSWORD_RESET_FAILED", errorMsg));
             }
 
-            TempData["Error"] = errorMsg;
             TempData["ErrorMessage"] = errorMsg;
-            return RedirectToAction(nameof(Index));
+            return Redirect("/admin/barbers");
         }
 
-        if (IsJsonRequest())
+        if (isApi)
         {
             return Ok(new { success = true, message = $"Password for {barber.DisplayName} reset successfully." });
         }
 
-        var resetMsg = $"Password for {barber.DisplayName} reset successfully.";
-        TempData["Success"] = resetMsg;
-        TempData["SuccessMessage"] = resetMsg;
-        return RedirectToAction(nameof(Index));
+        TempData["SuccessMessage"] = $"Password for {barber.DisplayName} reset successfully.";
+        return Redirect("/admin/barbers");
     }
 
     [HttpPost("admin/barbers/{id:int}/toggle-status")]
@@ -579,7 +620,6 @@ public class BarbersController : Controller
     public async Task<IActionResult> ToggleStatus(int id)
     {
         var barber = await _dbContext.Barbers
-            .Include(b => b.User)
             .FirstOrDefaultAsync(b => b.Id == id);
 
         if (barber == null)
@@ -596,10 +636,12 @@ public class BarbersController : Controller
                 : Forbid();
         }
 
+        var barberUser = await _dbContext.Users.FirstOrDefaultAsync(u => u.Id == barber.UserId);
+
         // Toggle both barber profile and user account
         var newStatus = !barber.IsActive;
         barber.IsActive = newStatus;
-        barber.User.IsActive = newStatus;
+        if (barberUser != null) barberUser.IsActive = newStatus;
 
         await _dbContext.SaveChangesAsync();
 
@@ -610,15 +652,24 @@ public class BarbersController : Controller
             return Ok(new { barberId = barber.Id, isActive = barber.IsActive, message = $"Barber {barber.DisplayName} has been {statusText}." });
         }
 
-        var toggleMsg = $"Barber {barber.DisplayName} has been {statusText}.";
-        TempData["Success"] = toggleMsg;
-        TempData["SuccessMessage"] = toggleMsg;
-        return RedirectToAction(nameof(Index));
+        TempData["SuccessMessage"] = $"Barber {barber.DisplayName} has been {statusText}.";
+        return Redirect("/admin/barbers");
     }
 
     private bool IsJsonRequest()
     {
-        return Request.Path.StartsWithSegments("/api") ||
-               Request.Headers.Accept.ToString().Contains("application/json");
+        var accept = Request.Headers.Accept.ToString();
+        if (accept.Contains("text/html"))
+        {
+            return false;
+        }
+
+        var path = Request.Path.Value ?? string.Empty;
+        var contentType = Request.ContentType ?? string.Empty;
+
+        return path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase) ||
+               path.Equals("/api", StringComparison.OrdinalIgnoreCase) ||
+               accept.Contains("application/json") ||
+               contentType.Contains("application/json");
     }
 }

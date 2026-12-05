@@ -471,8 +471,12 @@ public class AppointmentBookingTests : IClassFixture<WebApplicationFactory<Progr
 
         var client = await CreateAuthenticatedClientAsync("juan@barberbook.local", "Demo@BarberBook2026!");
 
-        // Target next Wednesday at 2:00 PM Manila time
-        var testDate = new LocalDate(2026, 11, 25);
+        // Target upcoming Wednesday at 2:00 PM Manila time
+        var testDate = SystemClock.Instance.GetCurrentInstant().InZone(_zone).Date.PlusDays(1);
+        while (testDate.DayOfWeek != IsoDayOfWeek.Wednesday)
+        {
+            testDate = testDate.PlusDays(1);
+        }
         var slotLocalTime = new LocalTime(14, 0);
         var slotInstant = testDate.At(slotLocalTime).InZoneStrictly(_zone).ToInstant();
 

@@ -2,6 +2,7 @@ using System.Globalization;
 using BarberBook.Data;
 using BarberBook.Data.Entities;
 using BarberBook.Data.Enums;
+using BarberBook.Data.Extensions;
 using BarberBook.Web.Common;
 using BarberBook.Web.Models.Reports;
 using Microsoft.EntityFrameworkCore;
@@ -43,22 +44,21 @@ public class ReportingService : IReportingService
 
         // Rule BR-07: Only appointments with status "completed" count in sales
         // Rule BR-08: Amount taken from appointment's price snapshot
-        var apptsQuery = _dbContext.Appointments
+        var appointments = await _dbContext.Appointments
             .AsNoTracking()
-            .Include(a => a.Customer)
-            .Include(a => a.Barber)
             .Where(a => a.Status == AppointmentStatus.Completed &&
                         a.StartsAt >= dayStartUtc &&
-                        a.StartsAt < nextDayStartUtc);
+                        a.StartsAt < nextDayStartUtc)
+            .OrderBy(a => a.StartsAt)
+            .ToListAsync(ct);
+        await _dbContext.HydrateAppointmentsAsync(appointments, includeCustomer: true, includeBarber: true, includeService: false, ct: ct);
 
         if (branchId.HasValue)
         {
-            apptsQuery = apptsQuery.Where(a => a.BranchId == branchId.Value || a.Barber.BranchId == branchId.Value);
+            appointments = appointments
+                .Where(a => a.BranchId == branchId.Value || a.Barber?.BranchId == branchId.Value)
+                .ToList();
         }
-
-        var appointments = await apptsQuery
-            .OrderBy(a => a.StartsAt)
-            .ToListAsync(ct);
 
         int counter = 1;
         var items = appointments.Select(a =>
@@ -70,8 +70,8 @@ public class ReportingService : IReportingService
                 AppointmentId = a.Id,
                 ReferenceCode = a.ReferenceCode,
                 Time = zonedTime.ToString("h:mm tt", CultureInfo.InvariantCulture),
-                Customer = a.Customer.FullName,
-                Barber = a.Barber.DisplayName,
+                Customer = a.Customer?.FullName ?? "Walk-in Guest",
+                Barber = a.Barber?.DisplayName ?? "Staff",
                 Service = a.ServiceName,
                 Amount = a.Price,
                 FormattedAmount = FormattingHelpers.FormatPeso(a.Price)
@@ -94,7 +94,7 @@ public class ReportingService : IReportingService
             .ToList();
 
         var byBarber = appointments
-            .GroupBy(a => a.Barber.DisplayName)
+            .GroupBy(a => a.Barber?.DisplayName ?? "Staff")
             .Select(g => new GroupSalesBreakdownDto
             {
                 Name = g.Key,
@@ -109,8 +109,6 @@ public class ReportingService : IReportingService
         // HW-2, INV-06: Query non-voided product sales on that day in Asia/Manila
         var daySalesQuery = _dbContext.ProductSales
             .AsNoTracking()
-            .Include(s => s.Customer)
-            .Include(s => s.Items)
             .Where(s => !s.IsVoided && s.SoldAt >= dayStartUtc && s.SoldAt < nextDayStartUtc);
 
         if (branchId.HasValue)
@@ -119,6 +117,7 @@ public class ReportingService : IReportingService
         }
 
         var daySales = await daySalesQuery.ToListAsync(ct);
+        await _dbContext.HydrateProductSalesAsync(daySales, ct);
 
         var productSalesItems = daySales.SelectMany(s => s.Items).ToList();
         var productSalesTotal = daySales.Sum(s => s.TotalAmount);
@@ -208,19 +207,20 @@ public class ReportingService : IReportingService
         var branchName = branchId.HasValue ? await ResolveBranchNameAsync(branchId, ct) : null;
 
         // Query all completed appointments in the month in Asia/Manila (BR-07, BR-11)
-        var apptsQuery = _dbContext.Appointments
+        var appointments = await _dbContext.Appointments
             .AsNoTracking()
-            .Include(a => a.Barber)
             .Where(a => a.Status == AppointmentStatus.Completed &&
                         a.StartsAt >= monthStartUtc &&
-                        a.StartsAt < nextMonthStartUtc);
+                        a.StartsAt < nextMonthStartUtc)
+            .ToListAsync(ct);
+        await _dbContext.HydrateAppointmentsAsync(appointments, includeCustomer: false, includeBarber: true, includeService: false, ct: ct);
 
         if (branchId.HasValue)
         {
-            apptsQuery = apptsQuery.Where(a => a.BranchId == branchId.Value || a.Barber.BranchId == branchId.Value);
+            appointments = appointments
+                .Where(a => a.BranchId == branchId.Value || a.Barber?.BranchId == branchId.Value)
+                .ToList();
         }
-
-        var appointments = await apptsQuery.ToListAsync(ct);
 
         // Group appointments by their local calendar date in Asia/Manila
         var appointmentsByDate = appointments
@@ -230,7 +230,6 @@ public class ReportingService : IReportingService
         // HW-2, INV-06: Query non-voided product sales in month
         var monthSalesQuery = _dbContext.ProductSales
             .AsNoTracking()
-            .Include(s => s.Items)
             .Where(s => !s.IsVoided && s.SoldAt >= monthStartUtc && s.SoldAt < nextMonthStartUtc);
 
         if (branchId.HasValue)
@@ -239,6 +238,7 @@ public class ReportingService : IReportingService
         }
 
         var monthProductSales = await monthSalesQuery.ToListAsync(ct);
+        await _dbContext.HydrateProductSalesAsync(monthProductSales, ct);
 
         var productSalesByDate = monthProductSales
             .GroupBy(s => s.SoldAt.InZone(_zone).Date)
@@ -302,7 +302,7 @@ public class ReportingService : IReportingService
             .ToList();
 
         var byBarber = appointments
-            .GroupBy(a => a.Barber.DisplayName)
+            .GroupBy(a => a.Barber?.DisplayName ?? "Staff")
             .Select(g => new GroupSalesBreakdownDto
             {
                 Name = g.Key,
@@ -355,6 +355,282 @@ public class ReportingService : IReportingService
     }
 
     /// <inheritdoc />
+    public async Task<WeeklySalesReportDto> GetWeeklySalesAsync(LocalDate weekDate, CancellationToken ct = default)
+    {
+        // Calculate Monday as the start of the week and Sunday as the end of the week in Asia/Manila (BR-11)
+        int daysFromMonday = (int)weekDate.DayOfWeek - (int)IsoDayOfWeek.Monday;
+        var monday = weekDate.PlusDays(-daysFromMonday);
+        var sunday = monday.PlusDays(6);
+
+        var weekStartUtc = monday.AtStartOfDayInZone(_zone).ToInstant();
+        var nextWeekStartUtc = sunday.PlusDays(1).AtStartOfDayInZone(_zone).ToInstant();
+
+        // Query all completed appointments in the week in Asia/Manila (BR-07, BR-11)
+        var appointments = await _dbContext.Appointments
+            .AsNoTracking()
+            .Where(a => a.Status == AppointmentStatus.Completed &&
+                        a.StartsAt >= weekStartUtc &&
+                        a.StartsAt < nextWeekStartUtc)
+            .ToListAsync(ct);
+        await _dbContext.HydrateAppointmentsAsync(appointments, includeCustomer: false, includeBarber: true, includeService: false, ct: ct);
+
+        // Group appointments by their local calendar date in Asia/Manila
+        var appointmentsByDate = appointments
+            .GroupBy(a => a.StartsAt.InZone(_zone).Date)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        // HW-2, INV-06: Query product sales in the week
+        var weekProductSales = await _dbContext.ProductSales
+            .AsNoTracking()
+            .Where(s => s.SoldAt >= weekStartUtc && s.SoldAt < nextWeekStartUtc)
+            .ToListAsync(ct);
+        await _dbContext.HydrateProductSalesAsync(weekProductSales, ct);
+
+        var productSalesByDate = weekProductSales
+            .GroupBy(s => s.SoldAt.InZone(_zone).Date)
+            .ToDictionary(g => g.Key, g => g.SelectMany(s => s.Items).ToList());
+
+        // 7 day totals (Monday through Sunday)
+        var dailyTotals = new List<WeeklyDaySalesDto>(7);
+        for (int i = 0; i < 7; i++)
+        {
+            var dayDate = monday.PlusDays(i);
+            decimal dayServiceSales = 0m;
+            int dayApptsCount = 0;
+
+            if (appointmentsByDate.TryGetValue(dayDate, out var dayAppts) && dayAppts.Count > 0)
+            {
+                dayServiceSales = dayAppts.Sum(a => a.Price);
+                dayApptsCount = dayAppts.Count;
+            }
+
+            decimal dayProductSales = 0m;
+            if (productSalesByDate.TryGetValue(dayDate, out var dayPItems) && dayPItems.Count > 0)
+            {
+                dayProductSales = dayPItems.Sum(x => x.LineTotal);
+            }
+
+            var dayGrandTotal = dayServiceSales + dayProductSales;
+
+            dailyTotals.Add(new WeeklyDaySalesDto
+            {
+                DayIndex = i + 1,
+                Date = dayDate,
+                DateFormatted = dayDate.ToString("MMM d, yyyy", CultureInfo.InvariantCulture),
+                DayOfWeek = dayDate.ToString("ddd", CultureInfo.InvariantCulture),
+                CompletedCount = dayApptsCount,
+                TotalSales = dayServiceSales,
+                FormattedTotalSales = FormattingHelpers.FormatPeso(dayServiceSales),
+                ProductSales = dayProductSales,
+                FormattedProductSales = FormattingHelpers.FormatPeso(dayProductSales),
+                GrandTotal = dayGrandTotal,
+                FormattedGrandTotal = FormattingHelpers.FormatPeso(dayGrandTotal)
+            });
+        }
+
+        var totalSales = dailyTotals.Sum(d => d.TotalSales);
+        var totalCompleted = dailyTotals.Sum(d => d.CompletedCount);
+
+        var byService = appointments
+            .GroupBy(a => a.ServiceName)
+            .Select(g => new GroupSalesBreakdownDto
+            {
+                Name = g.Key,
+                Count = g.Count(),
+                TotalSales = g.Sum(a => a.Price),
+                FormattedTotalSales = FormattingHelpers.FormatPeso(g.Sum(a => a.Price))
+            })
+            .OrderByDescending(g => g.TotalSales)
+            .ThenBy(g => g.Name)
+            .ToList();
+
+        var byBarber = appointments
+            .GroupBy(a => a.Barber?.DisplayName ?? "Staff")
+            .Select(g => new GroupSalesBreakdownDto
+            {
+                Name = g.Key,
+                Count = g.Count(),
+                TotalSales = g.Sum(a => a.Price),
+                FormattedTotalSales = FormattingHelpers.FormatPeso(g.Sum(a => a.Price))
+            })
+            .OrderByDescending(g => g.TotalSales)
+            .ThenBy(g => g.Name)
+            .ToList();
+
+        var allWeekPItems = weekProductSales.SelectMany(s => s.Items).ToList();
+        var weekProductSalesTotal = allWeekPItems.Sum(i => i.LineTotal);
+        var weekGrandTotal = totalSales + weekProductSalesTotal;
+
+        var productSalesPerProduct = allWeekPItems
+            .GroupBy(i => i.ProductName)
+            .Select(g => new GroupSalesBreakdownDto
+            {
+                Name = g.Key,
+                Count = g.Sum(x => x.Quantity),
+                TotalSales = g.Sum(x => x.LineTotal),
+                FormattedTotalSales = FormattingHelpers.FormatPeso(g.Sum(x => x.LineTotal))
+            })
+            .OrderByDescending(g => g.TotalSales)
+            .ThenBy(g => g.Name)
+            .ToList();
+
+        return new WeeklySalesReportDto
+        {
+            WeekStartDate = monday,
+            WeekEndDate = sunday,
+            WeekRangeFormatted = $"{monday.ToString("MMM d", CultureInfo.InvariantCulture)} – {sunday.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)}",
+            TotalSales = totalSales,
+            FormattedTotalSales = FormattingHelpers.FormatPeso(totalSales),
+            CompletedCount = totalCompleted,
+            DailyTotals = dailyTotals,
+            ByService = byService,
+            ByBarber = byBarber,
+            ProductSales = weekProductSalesTotal,
+            FormattedProductSales = FormattingHelpers.FormatPeso(weekProductSalesTotal),
+            ProductSalesCount = weekProductSales.Count,
+            ProductSalesPerProduct = productSalesPerProduct,
+            GrandTotal = weekGrandTotal,
+            FormattedGrandTotal = FormattingHelpers.FormatPeso(weekGrandTotal)
+        };
+    }
+
+    /// <inheritdoc />
+    public async Task<YearlySalesReportDto> GetYearlySalesAsync(int year, CancellationToken ct = default)
+    {
+        var yearStart = new LocalDate(year, 1, 1);
+        var nextYearStart = new LocalDate(year + 1, 1, 1);
+        var yearStartUtc = yearStart.AtStartOfDayInZone(_zone).ToInstant();
+        var nextYearStartUtc = nextYearStart.AtStartOfDayInZone(_zone).ToInstant();
+
+        // Query all completed appointments in the year in Asia/Manila (BR-07, BR-11)
+        var appointments = await _dbContext.Appointments
+            .AsNoTracking()
+            .Where(a => a.Status == AppointmentStatus.Completed &&
+                        a.StartsAt >= yearStartUtc &&
+                        a.StartsAt < nextYearStartUtc)
+            .ToListAsync(ct);
+        await _dbContext.HydrateAppointmentsAsync(appointments, includeCustomer: false, includeBarber: true, includeService: false, ct: ct);
+
+        // Group appointments by their local calendar month in Asia/Manila
+        var appointmentsByMonth = appointments
+            .GroupBy(a => a.StartsAt.InZone(_zone).Month)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        // HW-2, INV-06: Query product sales in the year
+        var yearProductSales = await _dbContext.ProductSales
+            .AsNoTracking()
+            .Where(s => s.SoldAt >= yearStartUtc && s.SoldAt < nextYearStartUtc)
+            .ToListAsync(ct);
+        await _dbContext.HydrateProductSalesAsync(yearProductSales, ct);
+
+        var productSalesByMonth = yearProductSales
+            .GroupBy(s => s.SoldAt.InZone(_zone).Month)
+            .ToDictionary(g => g.Key, g => g.SelectMany(s => s.Items).ToList());
+
+        // 12 month totals (January through December)
+        var monthlyTotals = new List<YearlyMonthSalesDto>(12);
+        string[] monthNames = new[] { "", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" };
+        string[] monthShorts = new[] { "", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+
+        for (int m = 1; m <= 12; m++)
+        {
+            decimal monthServiceSales = 0m;
+            int monthApptsCount = 0;
+
+            if (appointmentsByMonth.TryGetValue(m, out var mAppts) && mAppts.Count > 0)
+            {
+                monthServiceSales = mAppts.Sum(a => a.Price);
+                monthApptsCount = mAppts.Count;
+            }
+
+            decimal monthProductSales = 0m;
+            if (productSalesByMonth.TryGetValue(m, out var mPItems) && mPItems.Count > 0)
+            {
+                monthProductSales = mPItems.Sum(x => x.LineTotal);
+            }
+
+            var monthGrandTotal = monthServiceSales + monthProductSales;
+
+            monthlyTotals.Add(new YearlyMonthSalesDto
+            {
+                Month = m,
+                MonthName = monthNames[m],
+                MonthShort = monthShorts[m],
+                CompletedCount = monthApptsCount,
+                TotalSales = monthServiceSales,
+                FormattedTotalSales = FormattingHelpers.FormatPeso(monthServiceSales),
+                ProductSales = monthProductSales,
+                FormattedProductSales = FormattingHelpers.FormatPeso(monthProductSales),
+                GrandTotal = monthGrandTotal,
+                FormattedGrandTotal = FormattingHelpers.FormatPeso(monthGrandTotal)
+            });
+        }
+
+        var totalSales = monthlyTotals.Sum(d => d.TotalSales);
+        var totalCompleted = monthlyTotals.Sum(d => d.CompletedCount);
+
+        var byService = appointments
+            .GroupBy(a => a.ServiceName)
+            .Select(g => new GroupSalesBreakdownDto
+            {
+                Name = g.Key,
+                Count = g.Count(),
+                TotalSales = g.Sum(a => a.Price),
+                FormattedTotalSales = FormattingHelpers.FormatPeso(g.Sum(a => a.Price))
+            })
+            .OrderByDescending(g => g.TotalSales)
+            .ThenBy(g => g.Name)
+            .ToList();
+
+        var byBarber = appointments
+            .GroupBy(a => a.Barber?.DisplayName ?? "Staff")
+            .Select(g => new GroupSalesBreakdownDto
+            {
+                Name = g.Key,
+                Count = g.Count(),
+                TotalSales = g.Sum(a => a.Price),
+                FormattedTotalSales = FormattingHelpers.FormatPeso(g.Sum(a => a.Price))
+            })
+            .OrderByDescending(g => g.TotalSales)
+            .ThenBy(g => g.Name)
+            .ToList();
+
+        var allYearPItems = yearProductSales.SelectMany(s => s.Items).ToList();
+        var yearProductSalesTotal = allYearPItems.Sum(i => i.LineTotal);
+        var yearGrandTotal = totalSales + yearProductSalesTotal;
+
+        var productSalesPerProduct = allYearPItems
+            .GroupBy(i => i.ProductName)
+            .Select(g => new GroupSalesBreakdownDto
+            {
+                Name = g.Key,
+                Count = g.Sum(x => x.Quantity),
+                TotalSales = g.Sum(x => x.LineTotal),
+                FormattedTotalSales = FormattingHelpers.FormatPeso(g.Sum(x => x.LineTotal))
+            })
+            .OrderByDescending(g => g.TotalSales)
+            .ThenBy(g => g.Name)
+            .ToList();
+
+        return new YearlySalesReportDto
+        {
+            Year = year,
+            TotalSales = totalSales,
+            FormattedTotalSales = FormattingHelpers.FormatPeso(totalSales),
+            CompletedCount = totalCompleted,
+            MonthlyTotals = monthlyTotals,
+            ByService = byService,
+            ByBarber = byBarber,
+            ProductSales = yearProductSalesTotal,
+            FormattedProductSales = FormattingHelpers.FormatPeso(yearProductSalesTotal),
+            ProductSalesCount = yearProductSales.Count,
+            ProductSalesPerProduct = productSalesPerProduct,
+            GrandTotal = yearGrandTotal,
+            FormattedGrandTotal = FormattingHelpers.FormatPeso(yearGrandTotal)
+        };
+    }
+
+    /// <inheritdoc />
     public async Task<CustomerTransactionsReportDto> GetCustomerTransactionsAsync(
         int customerId,
         LocalDate? startDate = null,
@@ -367,7 +643,6 @@ public class ReportingService : IReportingService
 
         var query = _dbContext.Appointments
             .AsNoTracking()
-            .Include(a => a.Barber)
             .Where(a => a.CustomerId == customerId && a.Status == AppointmentStatus.Completed);
 
         if (startDate.HasValue)
@@ -386,6 +661,7 @@ public class ReportingService : IReportingService
         var appointments = await query
             .OrderByDescending(a => a.StartsAt)
             .ToListAsync(ct);
+        await _dbContext.HydrateAppointmentsAsync(appointments, includeCustomer: false, includeBarber: true, includeService: false, ct: ct);
 
         var items = appointments.Select(a =>
         {
@@ -398,7 +674,7 @@ public class ReportingService : IReportingService
                 DateFormatted = zoned.Date.ToString("MMM d, yyyy", CultureInfo.InvariantCulture),
                 TimeFormatted = zoned.ToString("h:mm tt", CultureInfo.InvariantCulture),
                 Service = a.ServiceName,
-                Barber = a.Barber.DisplayName,
+                Barber = a.Barber?.DisplayName ?? "Staff",
                 Status = "Completed",
                 Amount = a.Price,
                 FormattedAmount = FormattingHelpers.FormatPeso(a.Price)
@@ -432,7 +708,6 @@ public class ReportingService : IReportingService
 
         var query = _dbContext.Appointments
             .AsNoTracking()
-            .Include(a => a.Customer)
             .Where(a => a.BarberId == barberId && a.Status == AppointmentStatus.Completed);
 
         if (startDate.HasValue)
@@ -451,6 +726,7 @@ public class ReportingService : IReportingService
         var appointments = await query
             .OrderByDescending(a => a.StartsAt)
             .ToListAsync(ct);
+        await _dbContext.HydrateAppointmentsAsync(appointments, includeCustomer: true, includeBarber: false, includeService: false, ct: ct);
 
         var effectiveRate = barber?.CommissionRate > 0 ? barber.CommissionRate : 0.50m;
 
@@ -466,7 +742,7 @@ public class ReportingService : IReportingService
                 Date = zoned.Date,
                 DateFormatted = zoned.Date.ToString("MMM d, yyyy", CultureInfo.InvariantCulture),
                 TimeFormatted = zoned.ToString("h:mm tt", CultureInfo.InvariantCulture),
-                Customer = a.Customer.FullName,
+                Customer = a.Customer?.FullName ?? "Walk-in Guest",
                 Service = a.ServiceName,
                 Amount = a.Price,
                 FormattedAmount = FormattingHelpers.FormatPeso(a.Price),
@@ -505,27 +781,24 @@ public class ReportingService : IReportingService
         var nextDayStartUtc = date.PlusDays(1).AtStartOfDayInZone(_zone).ToInstant();
         var branchName = await ResolveBranchNameAsync(branchId, ct);
 
-        var apptsQuery = _dbContext.Appointments
+        var completedAppts = await _dbContext.Appointments
             .AsNoTracking()
-            .Include(a => a.Customer)
-            .Include(a => a.Barber)
             .Where(a => a.Status == AppointmentStatus.Completed &&
                         a.StartsAt >= dayStartUtc &&
-                        a.StartsAt < nextDayStartUtc);
+                        a.StartsAt < nextDayStartUtc)
+            .OrderBy(a => a.StartsAt)
+            .ToListAsync(ct);
+        await _dbContext.HydrateAppointmentsAsync(completedAppts, includeCustomer: true, includeBarber: true, includeService: false, includeBranch: true, ct: ct);
 
         if (branchId.HasValue)
         {
-            apptsQuery = apptsQuery.Where(a => a.BranchId == branchId.Value || a.Barber.BranchId == branchId.Value);
+            completedAppts = completedAppts
+                .Where(a => a.BranchId == branchId.Value || a.Barber?.BranchId == branchId.Value)
+                .ToList();
         }
-
-        var completedAppts = await apptsQuery.OrderBy(a => a.StartsAt).ToListAsync(ct);
 
         var salesQuery = _dbContext.ProductSales
             .AsNoTracking()
-            .Include(s => s.Customer)
-            .Include(s => s.Branch)
-            .Include(s => s.RecordedBy)
-            .Include(s => s.Items)
             .Where(s => s.SoldAt >= dayStartUtc && s.SoldAt < nextDayStartUtc);
 
         if (branchId.HasValue)
@@ -534,6 +807,7 @@ public class ReportingService : IReportingService
         }
 
         var allSales = await salesQuery.OrderBy(s => s.SoldAt).ToListAsync(ct);
+        await _dbContext.HydrateProductSalesAsync(allSales, ct);
         var settledSales = allSales.Where(s => !s.IsVoided).ToList();
         var voidedSales = allSales.Where(s => s.IsVoided).ToList();
 
@@ -574,7 +848,7 @@ public class ReportingService : IReportingService
 
         var staffTotals = new List<StaffManifestTotalDto>();
         staffTotals.AddRange(completedAppts
-            .GroupBy(a => a.Barber.DisplayName)
+            .GroupBy(a => a.Barber?.DisplayName ?? "Staff")
             .Select(g => new StaffManifestTotalDto
             {
                 StaffName = g.Key,
@@ -610,8 +884,8 @@ public class ReportingService : IReportingService
                 AppointmentId = a.Id,
                 ReferenceCode = a.ReferenceCode,
                 Time = a.StartsAt.InZone(_zone).ToString("h:mm tt", CultureInfo.InvariantCulture),
-                Customer = a.Customer.FullName,
-                Barber = a.Barber.DisplayName,
+                Customer = a.Customer?.FullName ?? "Walk-in Guest",
+                Barber = a.Barber?.DisplayName ?? "Staff",
                 Service = $"{a.ServiceName} ({(string.IsNullOrWhiteSpace(a.PaymentMethod) ? "Cash" : a.PaymentMethod)})",
                 Amount = a.Price,
                 FormattedAmount = FormattingHelpers.FormatPeso(a.Price),
@@ -653,8 +927,14 @@ public class ReportingService : IReportingService
 
         var cashRecord = await _dbContext.DailyCashCounts
             .AsNoTracking()
-            .Include(c => c.RecordedBy)
             .FirstOrDefaultAsync(c => c.Date == date && c.BranchId == branchId, ct);
+
+        if (cashRecord?.RecordedById.HasValue == true)
+        {
+            cashRecord.RecordedBy = await _dbContext.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Id == cashRecord.RecordedById.Value, ct);
+        }
 
         var cashDto = new DailyCashCountDto
         {
@@ -781,10 +1061,9 @@ public class ReportingService : IReportingService
             stockQuery = stockQuery.Where(m => m.BranchId == branchId.Value);
         }
 
-        var stockMap = await stockQuery
+        var stockMap = (await stockQuery.ToListAsync(ct))
             .GroupBy(m => m.ProductId)
-            .Select(g => new { ProductId = g.Key, Stock = g.Sum(x => x.Quantity) })
-            .ToDictionaryAsync(x => x.ProductId, x => x.Stock, ct);
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
 
         var stockSummary = products.Select(p =>
         {
@@ -810,9 +1089,6 @@ public class ReportingService : IReportingService
 
         var movementsQuery = _dbContext.StockMovements
             .AsNoTracking()
-            .Include(m => m.Product)
-            .Include(m => m.Branch)
-            .Include(m => m.CreatedBy)
             .AsQueryable();
 
         if (branchId.HasValue)
@@ -844,17 +1120,41 @@ public class ReportingService : IReportingService
             .Take(100)
             .ToListAsync(ct);
 
-        var movements = movementsRaw.Select(m => new InventoryMovementReportRowDto
+        var moveProductIds = movementsRaw.Select(m => m.ProductId).Distinct().ToList();
+        var moveProducts = moveProductIds.Count > 0
+            ? await _dbContext.Products.AsNoTracking().Where(p => moveProductIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct)
+            : new Dictionary<int, Product>();
+
+        var moveBranchIds = movementsRaw.Where(m => m.BranchId.HasValue).Select(m => m.BranchId!.Value).Distinct().ToList();
+        var moveBranches = moveBranchIds.Count > 0
+            ? await _dbContext.Branches.AsNoTracking().Where(b => moveBranchIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, ct)
+            : new Dictionary<int, Branch>();
+
+        var moveCreatorIds = movementsRaw.Where(m => m.CreatedById.HasValue).Select(m => m.CreatedById!.Value).Distinct().ToList();
+        var moveCreators = moveCreatorIds.Count > 0
+            ? await _dbContext.Users.AsNoTracking().Where(u => moveCreatorIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, ct)
+            : new Dictionary<int, ApplicationUser>();
+
+        var movements = movementsRaw.Select(m =>
         {
-            Id = m.Id,
-            CreatedAtFormatted = m.CreatedAt.InZone(_zone).ToString("MMM d, yyyy · h:mm tt", CultureInfo.InvariantCulture),
-            BranchName = m.Branch?.Name ?? "Shared",
-            ProductName = m.Product.Name,
-            Sku = m.Product.Sku,
-            Type = m.Type.ToString(),
-            Quantity = m.Quantity,
-            Reason = m.Reason,
-            ActorName = m.CreatedBy?.FullName
+            moveProducts.TryGetValue(m.ProductId, out var prod);
+            Branch? br = null;
+            if (m.BranchId.HasValue) moveBranches.TryGetValue(m.BranchId.Value, out br);
+            ApplicationUser? creator = null;
+            if (m.CreatedById.HasValue) moveCreators.TryGetValue(m.CreatedById.Value, out creator);
+
+            return new InventoryMovementReportRowDto
+            {
+                Id = m.Id,
+                CreatedAtFormatted = m.CreatedAt.InZone(_zone).ToString("MMM d, yyyy · h:mm tt", CultureInfo.InvariantCulture),
+                BranchName = br?.Name ?? "Shared",
+                ProductName = prod?.Name ?? $"Product #{m.ProductId}",
+                Sku = prod?.Sku ?? string.Empty,
+                Type = m.Type.ToString(),
+                Quantity = m.Quantity,
+                Reason = m.Reason,
+                ActorName = creator?.FullName
+            };
         }).ToList();
 
         var totalCostVal = stockSummary.Sum(s => s.CostValue);
@@ -884,7 +1184,6 @@ public class ReportingService : IReportingService
 
         var eqQuery = _dbContext.Equipment
             .AsNoTracking()
-            .Include(e => e.Branch)
             .AsQueryable();
 
         if (branchId.HasValue)
@@ -893,29 +1192,55 @@ public class ReportingService : IReportingService
         }
 
         var equipment = await eqQuery.OrderBy(e => e.AssetTag).ToListAsync(ct);
+        var eqBranchIds = equipment.Where(e => e.BranchId.HasValue).Select(e => e.BranchId!.Value).Distinct().ToList();
+        var eqBranches = eqBranchIds.Count > 0
+            ? await _dbContext.Branches.AsNoTracking().Where(b => eqBranchIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, ct)
+            : new Dictionary<int, Branch>();
+        foreach (var e in equipment)
+        {
+            if (e.BranchId.HasValue && eqBranches.TryGetValue(e.BranchId.Value, out var br)) e.Branch = br;
+        }
+
+        var eqDict = equipment.ToDictionary(e => e.Id);
         var eqIds = equipment.Select(e => e.Id).ToList();
 
-        var activeAssignments = await _dbContext.EquipmentAssignments
-            .AsNoTracking()
-            .Include(a => a.Barber)
-            .Where(a => eqIds.Contains(a.EquipmentId) && a.ReturnedAt == null)
-            .ToListAsync(ct);
+        var activeAssignments = eqIds.Count > 0
+            ? await _dbContext.EquipmentAssignments
+                .AsNoTracking()
+                .Where(a => eqIds.Contains(a.EquipmentId) && a.ReturnedAt == null)
+                .ToListAsync(ct)
+            : new List<EquipmentAssignment>();
+
+        var assignBarberIds = activeAssignments.Select(a => a.BarberId).Distinct().ToList();
+        var assignBarbers = assignBarberIds.Count > 0
+            ? await _dbContext.Barbers.AsNoTracking().Where(b => assignBarberIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, ct)
+            : new Dictionary<int, Barber>();
 
         var assignmentByEq = activeAssignments
             .GroupBy(a => a.EquipmentId)
-            .ToDictionary(g => g.Key, g => g.First().Barber.DisplayName);
+            .ToDictionary(
+                g => g.Key,
+                g => assignBarbers.TryGetValue(g.First().BarberId, out var br) ? br.DisplayName : "Barber");
 
-        var checksQuery = _dbContext.EquipmentChecks
-            .AsNoTracking()
-            .Include(c => c.Equipment)
-                .ThenInclude(e => e.Branch)
-            .Include(c => c.CheckedBy)
-            .Where(c => eqIds.Contains(c.EquipmentId));
+        var allChecks = eqIds.Count > 0
+            ? await _dbContext.EquipmentChecks
+                .AsNoTracking()
+                .Where(c => eqIds.Contains(c.EquipmentId))
+                .OrderByDescending(c => c.CheckedAt)
+                .ThenByDescending(c => c.Id)
+                .ToListAsync(ct)
+            : new List<EquipmentCheck>();
 
-        var allChecks = await checksQuery
-            .OrderByDescending(c => c.CheckedAt)
-            .ThenByDescending(c => c.Id)
-            .ToListAsync(ct);
+        var checkerIds = allChecks.Where(c => c.CheckedById.HasValue).Select(c => c.CheckedById!.Value).Distinct().ToList();
+        var checkers = checkerIds.Count > 0
+            ? await _dbContext.Users.AsNoTracking().Where(u => checkerIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, ct)
+            : new Dictionary<int, ApplicationUser>();
+
+        foreach (var c in allChecks)
+        {
+            if (eqDict.TryGetValue(c.EquipmentId, out var eq)) c.Equipment = eq;
+            if (c.CheckedById.HasValue && checkers.TryGetValue(c.CheckedById.Value, out var u)) c.CheckedBy = u;
+        }
 
         var latestCheckByEq = allChecks
             .GroupBy(c => c.EquipmentId)
@@ -967,9 +1292,9 @@ public class ReportingService : IReportingService
         {
             Id = c.Id,
             CheckedAtFormatted = c.CheckedAt.InZone(_zone).ToString("MMM d, yyyy · h:mm tt", CultureInfo.InvariantCulture),
-            AssetTag = c.Equipment.AssetTag,
-            EquipmentName = c.Equipment.Name,
-            BranchName = c.Equipment.Branch?.Name ?? "Unassigned",
+            AssetTag = c.Equipment?.AssetTag ?? string.Empty,
+            EquipmentName = c.Equipment?.Name ?? "Equipment",
+            BranchName = c.Equipment?.Branch?.Name ?? "Unassigned",
             Condition = c.Condition.ToString(),
             NextCheckDue = c.NextCheckDue.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             CheckedByName = c.CheckedBy?.FullName ?? "Admin",
@@ -1009,7 +1334,6 @@ public class ReportingService : IReportingService
 
         var apptsQuery = _dbContext.Appointments
             .AsNoTracking()
-            .Include(a => a.Barber)
             .Where(a => a.Status == AppointmentStatus.Completed);
 
         var salesQuery = _dbContext.ProductSales
@@ -1029,13 +1353,19 @@ public class ReportingService : IReportingService
         }
 
         var completedAppts = await apptsQuery.ToListAsync(ct);
+        await _dbContext.HydrateAppointmentsAsync(completedAppts, includeCustomer: false, includeBarber: true, includeService: false, ct: ct);
+
         var settledSales = await salesQuery.ToListAsync(ct);
 
-        var activeBarbers = await _dbContext.Barbers
+        var rawActiveBarbers = await _dbContext.Barbers
             .AsNoTracking()
-            .Where(b => b.IsActive && b.User.IsActive)
-            .Select(b => new { b.Id, b.BranchId })
+            .Where(b => b.IsActive)
             .ToListAsync(ct);
+        await _dbContext.HydrateBarbersAsync(rawActiveBarbers, includeUser: true, includeBranch: false, ct: ct);
+        var activeBarbers = rawActiveBarbers
+            .Where(b => b.User == null || b.User.IsActive)
+            .Select(b => new { b.Id, b.BranchId })
+            .ToList();
 
         var activeProducts = await _dbContext.Products
             .AsNoTracking()
@@ -1043,12 +1373,14 @@ public class ReportingService : IReportingService
             .Select(p => new { p.Id, p.ReorderLevel })
             .ToListAsync(ct);
 
-        var branchMovements = await _dbContext.StockMovements
+        var branchMovementsRaw = await _dbContext.StockMovements
             .AsNoTracking()
             .Where(m => m.BranchId != null)
+            .ToListAsync(ct);
+        var branchMovements = branchMovementsRaw
             .GroupBy(m => new { BranchId = m.BranchId!.Value, m.ProductId })
             .Select(g => new { g.Key.BranchId, g.Key.ProductId, Stock = g.Sum(x => x.Quantity) })
-            .ToListAsync(ct);
+            .ToList();
 
         var activeEq = await _dbContext.Equipment
             .AsNoTracking()
@@ -1057,7 +1389,7 @@ public class ReportingService : IReportingService
 
         var rows = branches.Select(b =>
         {
-            var bAppts = completedAppts.Where(a => (a.BranchId ?? a.Barber.BranchId) == b.Id).ToList();
+            var bAppts = completedAppts.Where(a => (a.BranchId ?? a.Barber?.BranchId) == b.Id).ToList();
             var bSales = settledSales.Where(s => s.BranchId == b.Id).ToList();
             var serviceRev = bAppts.Sum(a => a.Price);
             var productRev = bSales.Sum(s => s.TotalAmount);

@@ -221,6 +221,9 @@
         </div>
     </footer>
 
+    <!-- Global CSRF Token for Dynamic Forms & Modals -->
+    @Html.AntiForgeryToken()
+
     <!-- Shared Accessible Toast, Confirm Modal & Command Palette Components -->
     <partial name="_Toast" />
     <partial name="_ConfirmDialog" />

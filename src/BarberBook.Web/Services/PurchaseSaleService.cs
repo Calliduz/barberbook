@@ -2,9 +2,11 @@ using System.Globalization;
 using BarberBook.Data;
 using BarberBook.Data.Entities;
 using BarberBook.Data.Enums;
+using BarberBook.Data.Extensions;
 using BarberBook.Web.Common;
 using BarberBook.Web.Models.Inventory;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using NodaTime;
 using NodaTime.Text;
 
@@ -12,6 +14,7 @@ namespace BarberBook.Web.Services;
 
 public class PurchaseSaleService : IPurchaseSaleService
 {
+    private static readonly SemaphoreSlim _inventoryLock = new(1, 1);
     private readonly BarberBookDbContext _dbContext;
     private readonly IClock _clock;
     private readonly DateTimeZone _zone;
@@ -64,7 +67,13 @@ public class PurchaseSaleService : IPurchaseSaleService
         var now = _clock.GetCurrentInstant();
         var purchasedAt = ParseInstantOrNow(request.PurchasedAt, now);
 
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(ct);
+        await _inventoryLock.WaitAsync(ct);
+        IDbContextTransaction? transaction = null;
+        if (_dbContext.Database.IsRelational())
+        {
+            transaction = await _dbContext.Database.BeginTransactionAsync(ct);
+        }
+
         try
         {
             decimal totalCost = 0;
@@ -126,15 +135,20 @@ public class PurchaseSaleService : IPurchaseSaleService
             }
 
             await _dbContext.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
+            if (transaction != null) await transaction.CommitAsync(ct);
 
             var dto = await GetPurchaseByIdAsync(purchase.Id, ct);
             return (true, null, dto);
         }
         catch (Exception ex)
         {
-            await transaction.RollbackAsync(ct);
+            if (transaction != null) await transaction.RollbackAsync(ct);
             return (false, $"Failed to record purchase: {ex.Message}", null);
+        }
+        finally
+        {
+            if (transaction != null) await transaction.DisposeAsync();
+            _inventoryLock.Release();
         }
     }
 
@@ -143,10 +157,6 @@ public class PurchaseSaleService : IPurchaseSaleService
     {
         var query = _dbContext.Purchases
             .AsNoTracking()
-            .Include(p => p.Branch)
-            .Include(p => p.CreatedBy)
-            .Include(p => p.Items)
-                .ThenInclude(i => i.Product)
             .AsQueryable();
 
         if (branchId.HasValue)
@@ -170,6 +180,8 @@ public class PurchaseSaleService : IPurchaseSaleService
             .OrderByDescending(p => p.PurchasedAt)
             .ToListAsync(ct);
 
+        await _dbContext.HydratePurchasesAsync(list, ct);
+
         return list.Select(MapPurchaseDto).ToList();
     }
 
@@ -177,11 +189,12 @@ public class PurchaseSaleService : IPurchaseSaleService
     {
         var p = await _dbContext.Purchases
             .AsNoTracking()
-            .Include(p => p.Branch)
-            .Include(p => p.CreatedBy)
-            .Include(p => p.Items)
-                .ThenInclude(i => i.Product)
             .FirstOrDefaultAsync(p => p.Id == id, ct);
+
+        if (p != null)
+        {
+            await _dbContext.HydratePurchasesAsync(new[] { p }, ct);
+        }
 
         return p != null ? MapPurchaseDto(p) : null;
     }
@@ -201,10 +214,15 @@ public class PurchaseSaleService : IPurchaseSaleService
         var effectiveBranchId = request.BranchId;
         if (!effectiveBranchId.HasValue && request.AppointmentId.HasValue)
         {
-            effectiveBranchId = await _dbContext.Appointments
-                .Where(a => a.Id == request.AppointmentId.Value)
-                .Select(a => a.BranchId ?? a.Barber.BranchId)
-                .FirstOrDefaultAsync(ct);
+            var linkedAppt = await _dbContext.Appointments
+                .AsNoTracking()
+                .FirstOrDefaultAsync(a => a.Id == request.AppointmentId.Value, ct);
+            if (linkedAppt != null)
+            {
+                effectiveBranchId = linkedAppt.BranchId
+                    ?? (await _dbContext.Barbers.AsNoTracking()
+                        .FirstOrDefaultAsync(b => b.Id == linkedAppt.BarberId, ct))?.BranchId;
+            }
         }
 
         var distinctProductIds = request.Items.Select(i => i.ProductId).Distinct().OrderBy(id => id).ToList();
@@ -212,20 +230,28 @@ public class PurchaseSaleService : IPurchaseSaleService
         var now = _clock.GetCurrentInstant();
         var soldAt = ParseInstantOrNow(request.SoldAt, now);
 
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(ct);
+        await _inventoryLock.WaitAsync(ct);
+        IDbContextTransaction? transaction = null;
+        if (_dbContext.Database.IsRelational())
+        {
+            transaction = await _dbContext.Database.BeginTransactionAsync(ct);
+        }
+
         try
         {
             // Lock product rows in ascending order to prevent deadlocks and race conditions
             var productsDict = new Dictionary<int, Product>();
             foreach (var pid in distinctProductIds)
             {
-                var lockedProduct = await _dbContext.Products
-                    .FromSqlInterpolated($"SELECT * FROM products WHERE id = {pid} FOR UPDATE")
-                    .FirstOrDefaultAsync(ct);
+                var lockedProduct = _dbContext.Database.IsRelational()
+                    ? await _dbContext.Products
+                        .FromSqlInterpolated($"SELECT * FROM products WHERE id = {pid} FOR UPDATE")
+                        .FirstOrDefaultAsync(ct)
+                    : await _dbContext.Products.FirstOrDefaultAsync(p => p.Id == pid, ct);
 
                 if (lockedProduct == null)
                 {
-                    await transaction.RollbackAsync(ct);
+                    if (transaction != null) await transaction.RollbackAsync(ct);
                     return (false, $"Product with ID {pid} was not found.", "NOT_FOUND", null);
                 }
                 productsDict[pid] = lockedProduct;
@@ -245,7 +271,7 @@ public class PurchaseSaleService : IPurchaseSaleService
 
                 if (requestedQty <= 0)
                 {
-                    await transaction.RollbackAsync(ct);
+                    if (transaction != null) await transaction.RollbackAsync(ct);
                     return (false, $"Quantity for product '{product.Name}' must be greater than zero.", "INVALID_QUANTITY", null);
                 }
 
@@ -254,12 +280,15 @@ public class PurchaseSaleService : IPurchaseSaleService
                 {
                     stockQuery = stockQuery.Where(sm => sm.BranchId == effectiveBranchId.Value);
                 }
-                var currentStock = await stockQuery.SumAsync(sm => (int?)sm.Quantity, ct) ?? 0;
+                var stockMovements = await stockQuery
+                    .Select(sm => sm.Quantity)
+                    .ToListAsync(ct);
+                var currentStock = stockMovements.Sum();
 
                 // INV-03: Refuse the whole sale if any item exceeds the stock (409 INSUFFICIENT_STOCK)
                 if (requestedQty > currentStock)
                 {
-                    await transaction.RollbackAsync(ct);
+                    if (transaction != null) await transaction.RollbackAsync(ct);
                     return (false, $"Insufficient stock for product '{product.Name}'. Current stock is {currentStock}, requested {requestedQty}.", "INSUFFICIENT_STOCK", null);
                 }
             }
@@ -328,39 +357,54 @@ public class PurchaseSaleService : IPurchaseSaleService
             }
 
             await _dbContext.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
+            if (transaction != null) await transaction.CommitAsync(ct);
 
             var dto = await GetProductSaleByIdAsync(sale.Id, ct);
             return (true, null, null, dto);
         }
         catch (Exception ex)
         {
-            await transaction.RollbackAsync(ct);
+            if (transaction != null) await transaction.RollbackAsync(ct);
             return (false, $"Failed to record product sale: {ex.Message}", "SERVER_ERROR", null);
+        }
+        finally
+        {
+            if (transaction != null) await transaction.DisposeAsync();
+            _inventoryLock.Release();
         }
     }
 
     public async Task<(bool Success, string? Error, string? ErrorCode, ProductSaleDto? Sale)> VoidProductSaleAsync(
         int saleId, string reason, int? userId, CancellationToken ct = default)
     {
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(ct);
+        await _inventoryLock.WaitAsync(ct);
+        IDbContextTransaction? transaction = null;
+        if (_dbContext.Database.IsRelational())
+        {
+            transaction = await _dbContext.Database.BeginTransactionAsync(ct);
+        }
+
         try
         {
             var sale = await _dbContext.ProductSales
-                .Include(s => s.Items)
                 .FirstOrDefaultAsync(s => s.Id == saleId, ct);
 
             if (sale == null)
             {
-                await transaction.RollbackAsync(ct);
+                if (transaction != null) await transaction.RollbackAsync(ct);
                 return (false, "Product sale not found.", "NOT_FOUND", null);
             }
 
             if (sale.IsVoided)
             {
-                await transaction.RollbackAsync(ct);
+                if (transaction != null) await transaction.RollbackAsync(ct);
                 return (false, "Product sale is already voided.", "ALREADY_VOIDED", null);
             }
+
+            var saleItems = await _dbContext.ProductSaleItems
+                .AsNoTracking()
+                .Where(i => i.ProductSaleId == sale.Id)
+                .ToListAsync(ct);
 
             var now = _clock.GetCurrentInstant();
             var cleanReason = string.IsNullOrWhiteSpace(reason) ? "Voided by management" : reason.Trim();
@@ -368,7 +412,7 @@ public class PurchaseSaleService : IPurchaseSaleService
             sale.IsVoided = true;
             sale.VoidReason = cleanReason;
 
-            foreach (var item in sale.Items)
+            foreach (var item in saleItems)
             {
                 _dbContext.StockMovements.Add(new StockMovement
                 {
@@ -386,15 +430,20 @@ public class PurchaseSaleService : IPurchaseSaleService
             }
 
             await _dbContext.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
+            if (transaction != null) await transaction.CommitAsync(ct);
 
             var dto = await GetProductSaleByIdAsync(sale.Id, ct);
             return (true, null, null, dto);
         }
         catch (Exception ex)
         {
-            await transaction.RollbackAsync(ct);
+            if (transaction != null) await transaction.RollbackAsync(ct);
             return (false, $"Failed to void product sale: {ex.Message}", "SERVER_ERROR", null);
+        }
+        finally
+        {
+            if (transaction != null) await transaction.DisposeAsync();
+            _inventoryLock.Release();
         }
     }
 
@@ -403,11 +452,6 @@ public class PurchaseSaleService : IPurchaseSaleService
     {
         var query = _dbContext.ProductSales
             .AsNoTracking()
-            .Include(s => s.Branch)
-            .Include(s => s.RecordedBy)
-            .Include(s => s.Customer)
-            .Include(s => s.Appointment)
-            .Include(s => s.Items)
             .AsQueryable();
 
         if (branchId.HasValue)
@@ -429,12 +473,20 @@ public class PurchaseSaleService : IPurchaseSaleService
 
         if (productId.HasValue)
         {
-            query = query.Where(s => s.Items.Any(i => i.ProductId == productId.Value));
+            var matchingSaleIds = await _dbContext.ProductSaleItems
+                .AsNoTracking()
+                .Where(i => i.ProductId == productId.Value)
+                .Select(i => i.ProductSaleId)
+                .Distinct()
+                .ToListAsync(ct);
+            query = query.Where(s => matchingSaleIds.Contains(s.Id));
         }
 
         var list = await query
             .OrderByDescending(s => s.SoldAt)
             .ToListAsync(ct);
+
+        await _dbContext.HydrateProductSalesAsync(list, ct);
 
         return list.Select(MapProductSaleDto).ToList();
     }
@@ -443,12 +495,12 @@ public class PurchaseSaleService : IPurchaseSaleService
     {
         var s = await _dbContext.ProductSales
             .AsNoTracking()
-            .Include(s => s.Branch)
-            .Include(s => s.RecordedBy)
-            .Include(s => s.Customer)
-            .Include(s => s.Appointment)
-            .Include(s => s.Items)
             .FirstOrDefaultAsync(s => s.Id == id, ct);
+
+        if (s != null)
+        {
+            await _dbContext.HydrateProductSalesAsync(new[] { s }, ct);
+        }
 
         return s != null ? MapProductSaleDto(s) : null;
     }
@@ -456,31 +508,42 @@ public class PurchaseSaleService : IPurchaseSaleService
     public async Task<List<ProductSalesSummaryItemDto>> GetProductSalesSummaryAsync(
         LocalDate? startDate = null, LocalDate? endDate = null, int? branchId = null, CancellationToken ct = default)
     {
-        var query = _dbContext.ProductSaleItems
+        var salesQuery = _dbContext.ProductSales
             .AsNoTracking()
-            .Include(i => i.ProductSale)
-            .Include(i => i.Product)
-            .Where(i => !i.ProductSale.IsVoided)
-            .AsQueryable();
+            .Where(s => !s.IsVoided);
 
         if (branchId.HasValue)
         {
-            query = query.Where(i => i.ProductSale.BranchId == branchId.Value);
+            salesQuery = salesQuery.Where(s => s.BranchId == branchId.Value);
         }
-
         if (startDate.HasValue)
         {
             var startUtc = startDate.Value.AtStartOfDayInZone(_zone).ToInstant();
-            query = query.Where(i => i.ProductSale.SoldAt >= startUtc);
+            salesQuery = salesQuery.Where(s => s.SoldAt >= startUtc);
         }
 
         if (endDate.HasValue)
         {
             var endExclusiveUtc = endDate.Value.PlusDays(1).AtStartOfDayInZone(_zone).ToInstant();
-            query = query.Where(i => i.ProductSale.SoldAt < endExclusiveUtc);
+            salesQuery = salesQuery.Where(s => s.SoldAt < endExclusiveUtc);
         }
 
-        var items = await query.ToListAsync(ct);
+        var validSaleIds = await salesQuery.Select(s => s.Id).ToListAsync(ct);
+
+        var items = await _dbContext.ProductSaleItems
+            .AsNoTracking()
+            .Where(i => validSaleIds.Contains(i.ProductSaleId))
+            .ToListAsync(ct);
+
+        var productIds = items.Select(i => i.ProductId).Distinct().ToList();
+        var products = productIds.Count > 0
+            ? await _dbContext.Products.AsNoTracking().Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct)
+            : new Dictionary<int, Product>();
+
+        foreach (var i in items)
+        {
+            if (products.TryGetValue(i.ProductId, out var pr)) i.Product = pr;
+        }
 
         return items
             .GroupBy(i => new { i.ProductId, i.ProductName })
