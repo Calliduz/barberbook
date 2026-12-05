@@ -24,6 +24,7 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
     public DbSet<ProductSale> ProductSales => Set<ProductSale>();
     public DbSet<ProductSaleItem> ProductSaleItems => Set<ProductSaleItem>();
     public DbSet<Branch> Branches => Set<Branch>();
+    public DbSet<DailyCashCount> DailyCashCounts => Set<DailyCashCount>();
 
     public BarberBookDbContext(DbContextOptions<BarberBookDbContext> options)
         : base(options)
@@ -48,12 +49,20 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
                 .HasMaxLength(20)
                 .IsRequired();
             entity.Property(e => e.IsActive).HasColumnName("is_active").HasDefaultValue(true);
+            entity.Property(e => e.BranchId).HasColumnName("branch_id");
             entity.Property(e => e.CreatedAt).HasColumnName("created_at");
 
             entity.HasOne(u => u.BarberProfile)
                 .WithOne(b => b.User)
                 .HasForeignKey<Barber>(b => b.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(u => u.Branch)
+                .WithMany(b => b.Users)
+                .HasForeignKey(u => u.BranchId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(u => u.BranchId);
         });
 
         builder.Entity<IdentityRole<int>>(entity => entity.ToTable("roles"));
@@ -93,10 +102,13 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.Name).HasColumnName("name").HasMaxLength(100).IsRequired();
+            entity.Property(e => e.Category).HasColumnName("category").HasMaxLength(100).HasDefaultValue("Hair").IsRequired();
             entity.Property(e => e.Description).HasColumnName("description").HasMaxLength(500);
             entity.Property(e => e.Price).HasColumnName("price").HasColumnType("numeric(10,2)").IsRequired();
             entity.Property(e => e.DurationMinutes).HasColumnName("duration_minutes").IsRequired();
             entity.Property(e => e.IsActive).HasColumnName("is_active").HasDefaultValue(true);
+
+            entity.HasIndex(e => e.Category);
         });
 
         // 4. Working Hours
@@ -161,6 +173,8 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
                 .HasMaxLength(20)
                 .IsRequired();
             entity.Property(e => e.Price).HasColumnName("price").HasColumnType("numeric(10,2)").IsRequired();
+            entity.Property(e => e.PaymentMethod).HasColumnName("payment_method").HasMaxLength(50).HasDefaultValue("Cash").IsRequired();
+            entity.Property(e => e.DiscountAmount).HasColumnName("discount_amount").HasColumnType("numeric(10,2)").HasDefaultValue(0m).IsRequired();
             entity.Property(e => e.ServiceName).HasColumnName("service_name").HasMaxLength(100).IsRequired();
             entity.Property(e => e.Notes).HasColumnName("notes").HasMaxLength(500);
             entity.Property(e => e.CreatedAt).HasColumnName("created_at").IsRequired();
@@ -257,6 +271,7 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.ProductId).HasColumnName("product_id").IsRequired();
+            entity.Property(e => e.BranchId).HasColumnName("branch_id");
             entity.Property(e => e.Type)
                 .HasColumnName("type")
                 .HasConversion(
@@ -277,12 +292,18 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
                 .HasForeignKey(e => e.ProductId)
                 .OnDelete(DeleteBehavior.Restrict);
 
+            entity.HasOne(e => e.Branch)
+                .WithMany(b => b.StockMovements)
+                .HasForeignKey(e => e.BranchId)
+                .OnDelete(DeleteBehavior.SetNull);
+
             entity.HasOne(e => e.CreatedBy)
                 .WithMany()
                 .HasForeignKey(e => e.CreatedById)
                 .OnDelete(DeleteBehavior.SetNull);
 
             entity.HasIndex(e => e.ProductId);
+            entity.HasIndex(e => new { e.ProductId, e.BranchId });
             entity.HasIndex(e => e.CreatedAt);
         });
 
@@ -314,11 +335,18 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
                 .HasMaxLength(30)
                 .IsRequired();
             entity.Property(e => e.InspectionIntervalDays).HasColumnName("inspection_interval_days").HasDefaultValue(30).IsRequired();
+            entity.Property(e => e.BranchId).HasColumnName("branch_id");
             entity.Property(e => e.Notes).HasColumnName("notes").HasMaxLength(1000);
+
+            entity.HasOne(e => e.Branch)
+                .WithMany(b => b.Equipment)
+                .HasForeignKey(e => e.BranchId)
+                .OnDelete(DeleteBehavior.SetNull);
 
             entity.HasIndex(e => e.AssetTag).IsUnique();
             entity.HasIndex(e => e.Category);
             entity.HasIndex(e => e.Status);
+            entity.HasIndex(e => e.BranchId);
         });
 
         // 11. Equipment Assignments (HW-1, SC-10, AF-9, INV-01)
@@ -390,12 +418,18 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
             entity.ToTable("purchases");
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.BranchId).HasColumnName("branch_id");
             entity.Property(e => e.SupplierName).HasColumnName("supplier_name").HasMaxLength(200).IsRequired();
             entity.Property(e => e.PurchasedAt).HasColumnName("purchased_at").IsRequired();
             entity.Property(e => e.TotalCost).HasColumnName("total_cost").HasColumnType("numeric(10,2)").IsRequired();
             entity.Property(e => e.Notes).HasColumnName("notes").HasMaxLength(1000);
             entity.Property(e => e.CreatedById).HasColumnName("created_by_id");
             entity.Property(e => e.CreatedAt).HasColumnName("created_at").IsRequired();
+
+            entity.HasOne(e => e.Branch)
+                .WithMany(b => b.Purchases)
+                .HasForeignKey(e => e.BranchId)
+                .OnDelete(DeleteBehavior.SetNull);
 
             entity.HasOne(e => e.CreatedBy)
                 .WithMany()
@@ -408,6 +442,7 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
                 .OnDelete(DeleteBehavior.Cascade);
 
             entity.HasIndex(e => e.PurchasedAt);
+            entity.HasIndex(e => e.BranchId);
         });
 
         // 14. Purchase Items (HW-2, AF-11)
@@ -437,13 +472,23 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
             entity.ToTable("product_sales");
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.BranchId).HasColumnName("branch_id");
             entity.Property(e => e.SoldAt).HasColumnName("sold_at").IsRequired();
             entity.Property(e => e.TotalAmount).HasColumnName("total_amount").HasColumnType("numeric(10,2)").IsRequired();
+            entity.Property(e => e.PaymentMethod).HasColumnName("payment_method").HasMaxLength(50).HasDefaultValue("Cash").IsRequired();
+            entity.Property(e => e.DiscountAmount).HasColumnName("discount_amount").HasColumnType("numeric(10,2)").HasDefaultValue(0m).IsRequired();
+            entity.Property(e => e.IsVoided).HasColumnName("is_voided").HasDefaultValue(false).IsRequired();
+            entity.Property(e => e.VoidReason).HasColumnName("void_reason").HasMaxLength(500);
             entity.Property(e => e.CustomerId).HasColumnName("customer_id");
             entity.Property(e => e.AppointmentId).HasColumnName("appointment_id");
             entity.Property(e => e.Notes).HasColumnName("notes").HasMaxLength(1000);
             entity.Property(e => e.RecordedById).HasColumnName("recorded_by_id");
             entity.Property(e => e.CreatedAt).HasColumnName("created_at").IsRequired();
+
+            entity.HasOne(e => e.Branch)
+                .WithMany(b => b.ProductSales)
+                .HasForeignKey(e => e.BranchId)
+                .OnDelete(DeleteBehavior.SetNull);
 
             entity.HasOne(e => e.Customer)
                 .WithMany()
@@ -467,6 +512,7 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
 
             entity.HasIndex(e => e.SoldAt);
             entity.HasIndex(e => e.CustomerId);
+            entity.HasIndex(e => e.BranchId);
         });
 
         // 16. Product Sale Items (HW-2, AF-12, INV-04)
@@ -506,6 +552,34 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
             entity.Property(e => e.CreatedAt).HasColumnName("created_at").IsRequired();
 
             entity.HasIndex(e => e.Name);
+        });
+
+        // 18. Daily Cash Counts (V1 End-of-Day Sales Manifest reconciliation)
+        builder.Entity<DailyCashCount>(entity =>
+        {
+            entity.ToTable("daily_cash_counts");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.Date).HasColumnName("date").IsRequired();
+            entity.Property(e => e.BranchId).HasColumnName("branch_id");
+            entity.Property(e => e.ExpectedCash).HasColumnName("expected_cash").HasColumnType("numeric(10,2)").IsRequired();
+            entity.Property(e => e.ActualCashCounted).HasColumnName("actual_cash_counted").HasColumnType("numeric(10,2)").IsRequired();
+            entity.Property(e => e.Variance).HasColumnName("variance").HasColumnType("numeric(10,2)").IsRequired();
+            entity.Property(e => e.Notes).HasColumnName("notes").HasMaxLength(500);
+            entity.Property(e => e.RecordedById).HasColumnName("recorded_by_id");
+            entity.Property(e => e.RecordedAt).HasColumnName("recorded_at").IsRequired();
+
+            entity.HasOne(e => e.Branch)
+                .WithMany()
+                .HasForeignKey(e => e.BranchId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(e => e.RecordedBy)
+                .WithMany()
+                .HasForeignKey(e => e.RecordedById)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(e => new { e.Date, e.BranchId });
         });
     }
 }

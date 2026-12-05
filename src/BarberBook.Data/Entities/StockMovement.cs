@@ -9,6 +9,9 @@ public class StockMovement
     public int ProductId { get; set; }
     public Product Product { get; set; } = null!;
 
+    public int? BranchId { get; set; }
+    public Branch? Branch { get; set; }
+
     public StockMovementType Type { get; set; }
     public int Quantity { get; set; }
     public decimal? UnitAmount { get; set; }

@@ -674,7 +674,7 @@ public class AppointmentsApiController : ControllerBase
             return Unauthorized();
         }
 
-        bool isAdmin = User.IsInRole("Admin");
+        bool isAdmin = User.IsManagement();
         bool isAssignedBarber = User.IsInRole("Barber") && app.Barber.UserId == currentUserId;
         bool isOwnerCustomer = User.IsInRole("Customer") && app.CustomerId == currentUserId;
 
@@ -750,7 +750,7 @@ public class AppointmentsApiController : ControllerBase
             return Unauthorized();
         }
 
-        bool isAdmin = User.IsInRole("Admin");
+        bool isAdmin = User.IsManagement();
         bool isAssignedBarber = User.IsInRole("Barber") && app.Barber.UserId == currentUserId;
         bool isOwnerCustomer = User.IsInRole("Customer") && app.CustomerId == currentUserId;
 

@@ -13,7 +13,7 @@ using NodaTime.Text;
 namespace BarberBook.Web.Areas.Admin.Controllers;
 
 [Area("Admin")]
-[Authorize(Roles = "Admin")]
+[Authorize(Roles = AppRoles.BrandWide)]
 public class BranchesController : Controller
 {
     private readonly BarberBookDbContext _dbContext;

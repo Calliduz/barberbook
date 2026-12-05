@@ -35,6 +35,10 @@ namespace BarberBook.Data.Migrations
                     b.Property<int>("AccessFailedCount")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("BranchId")
+                        .HasColumnType("integer")
+                        .HasColumnName("branch_id");
+
                     b.Property<string>("ConcurrencyStamp")
                         .IsConcurrencyToken()
                         .HasColumnType("text");
@@ -103,6 +107,8 @@ namespace BarberBook.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("BranchId");
+
                     b.HasIndex("NormalizedEmail")
                         .HasDatabaseName("EmailIndex");
 
@@ -138,6 +144,12 @@ namespace BarberBook.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("customer_id");
 
+                    b.Property<decimal>("DiscountAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("numeric(10,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("discount_amount");
+
                     b.Property<Instant>("EndsAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("ends_at");
@@ -146,6 +158,14 @@ namespace BarberBook.Data.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
                         .HasColumnName("notes");
+
+                    b.Property<string>("PaymentMethod")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasDefaultValue("Cash")
+                        .HasColumnName("payment_method");
 
                     b.Property<decimal>("Price")
                         .HasColumnType("numeric(10,2)")
@@ -221,6 +241,12 @@ namespace BarberBook.Data.Migrations
                     b.Property<int?>("BranchId")
                         .HasColumnType("integer")
                         .HasColumnName("branch_id");
+
+                    b.Property<decimal>("CommissionRate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("numeric(5,2)")
+                        .HasDefaultValue(0.50m)
+                        .HasColumnName("commission_rate");
 
                     b.Property<string>("DisplayName")
                         .IsRequired()
@@ -309,6 +335,59 @@ namespace BarberBook.Data.Migrations
                     b.ToTable("branches", (string)null);
                 });
 
+            modelBuilder.Entity("BarberBook.Data.Entities.DailyCashCount", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("ActualCashCounted")
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("actual_cash_counted");
+
+                    b.Property<int?>("BranchId")
+                        .HasColumnType("integer")
+                        .HasColumnName("branch_id");
+
+                    b.Property<LocalDate>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<decimal>("ExpectedCash")
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("expected_cash");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<Instant>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<int?>("RecordedById")
+                        .HasColumnType("integer")
+                        .HasColumnName("recorded_by_id");
+
+                    b.Property<decimal>("Variance")
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("variance");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("RecordedById");
+
+                    b.HasIndex("Date", "BranchId");
+
+                    b.ToTable("daily_cash_counts", (string)null);
+                });
+
             modelBuilder.Entity("BarberBook.Data.Entities.DayOff", b =>
                 {
                     b.Property<int>("Id")
@@ -353,6 +432,10 @@ namespace BarberBook.Data.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
                         .HasColumnName("asset_tag");
+
+                    b.Property<int?>("BranchId")
+                        .HasColumnType("integer")
+                        .HasColumnName("branch_id");
 
                     b.Property<string>("BrandModel")
                         .HasMaxLength(150)
@@ -411,6 +494,8 @@ namespace BarberBook.Data.Migrations
 
                     b.HasIndex("AssetTag")
                         .IsUnique();
+
+                    b.HasIndex("BranchId");
 
                     b.HasIndex("Category");
 
@@ -583,6 +668,10 @@ namespace BarberBook.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("appointment_id");
 
+                    b.Property<int?>("BranchId")
+                        .HasColumnType("integer")
+                        .HasColumnName("branch_id");
+
                     b.Property<Instant>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -591,10 +680,30 @@ namespace BarberBook.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("customer_id");
 
+                    b.Property<decimal>("DiscountAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("numeric(10,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("discount_amount");
+
+                    b.Property<bool>("IsVoided")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_voided");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("notes");
+
+                    b.Property<string>("PaymentMethod")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasDefaultValue("Cash")
+                        .HasColumnName("payment_method");
 
                     b.Property<int?>("RecordedById")
                         .HasColumnType("integer")
@@ -608,9 +717,16 @@ namespace BarberBook.Data.Migrations
                         .HasColumnType("numeric(10,2)")
                         .HasColumnName("total_amount");
 
+                    b.Property<string>("VoidReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("void_reason");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AppointmentId");
+
+                    b.HasIndex("BranchId");
 
                     b.HasIndex("CustomerId");
 
@@ -674,6 +790,10 @@ namespace BarberBook.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<int?>("BranchId")
+                        .HasColumnType("integer")
+                        .HasColumnName("branch_id");
+
                     b.Property<Instant>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -702,6 +822,8 @@ namespace BarberBook.Data.Migrations
                         .HasColumnName("total_cost");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
 
                     b.HasIndex("CreatedById");
 
@@ -757,6 +879,14 @@ namespace BarberBook.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasDefaultValue("Hair")
+                        .HasColumnName("category");
+
                     b.Property<string>("Description")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
@@ -783,6 +913,8 @@ namespace BarberBook.Data.Migrations
                         .HasColumnName("price");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Category");
 
                     b.ToTable("services", (string)null);
                 });
@@ -848,6 +980,10 @@ namespace BarberBook.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<int?>("BranchId")
+                        .HasColumnType("integer")
+                        .HasColumnName("branch_id");
+
                     b.Property<Instant>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -890,11 +1026,15 @@ namespace BarberBook.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("BranchId");
+
                     b.HasIndex("CreatedAt");
 
                     b.HasIndex("CreatedById");
 
                     b.HasIndex("ProductId");
+
+                    b.HasIndex("ProductId", "BranchId");
 
                     b.ToTable("stock_movements", (string)null);
                 });
@@ -1063,6 +1203,16 @@ namespace BarberBook.Data.Migrations
                     b.ToTable("user_tokens", (string)null);
                 });
 
+            modelBuilder.Entity("BarberBook.Data.Entities.ApplicationUser", b =>
+                {
+                    b.HasOne("BarberBook.Data.Entities.Branch", "Branch")
+                        .WithMany("Users")
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Branch");
+                });
+
             modelBuilder.Entity("BarberBook.Data.Entities.Appointment", b =>
                 {
                     b.HasOne("BarberBook.Data.Entities.Barber", "Barber")
@@ -1115,6 +1265,23 @@ namespace BarberBook.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("BarberBook.Data.Entities.DailyCashCount", b =>
+                {
+                    b.HasOne("BarberBook.Data.Entities.Branch", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("BarberBook.Data.Entities.ApplicationUser", "RecordedBy")
+                        .WithMany()
+                        .HasForeignKey("RecordedById")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Branch");
+
+                    b.Navigation("RecordedBy");
+                });
+
             modelBuilder.Entity("BarberBook.Data.Entities.DayOff", b =>
                 {
                     b.HasOne("BarberBook.Data.Entities.Barber", "Barber")
@@ -1124,6 +1291,16 @@ namespace BarberBook.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Barber");
+                });
+
+            modelBuilder.Entity("BarberBook.Data.Entities.Equipment", b =>
+                {
+                    b.HasOne("BarberBook.Data.Entities.Branch", "Branch")
+                        .WithMany("Equipment")
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Branch");
                 });
 
             modelBuilder.Entity("BarberBook.Data.Entities.EquipmentAssignment", b =>
@@ -1170,6 +1347,11 @@ namespace BarberBook.Data.Migrations
                         .HasForeignKey("AppointmentId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("BarberBook.Data.Entities.Branch", "Branch")
+                        .WithMany("ProductSales")
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("BarberBook.Data.Entities.ApplicationUser", "Customer")
                         .WithMany()
                         .HasForeignKey("CustomerId")
@@ -1181,6 +1363,8 @@ namespace BarberBook.Data.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Appointment");
+
+                    b.Navigation("Branch");
 
                     b.Navigation("Customer");
 
@@ -1208,10 +1392,17 @@ namespace BarberBook.Data.Migrations
 
             modelBuilder.Entity("BarberBook.Data.Entities.Purchase", b =>
                 {
+                    b.HasOne("BarberBook.Data.Entities.Branch", "Branch")
+                        .WithMany("Purchases")
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("BarberBook.Data.Entities.ApplicationUser", "CreatedBy")
                         .WithMany()
                         .HasForeignKey("CreatedById")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Branch");
 
                     b.Navigation("CreatedBy");
                 });
@@ -1255,6 +1446,11 @@ namespace BarberBook.Data.Migrations
 
             modelBuilder.Entity("BarberBook.Data.Entities.StockMovement", b =>
                 {
+                    b.HasOne("BarberBook.Data.Entities.Branch", "Branch")
+                        .WithMany("StockMovements")
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("BarberBook.Data.Entities.ApplicationUser", "CreatedBy")
                         .WithMany()
                         .HasForeignKey("CreatedById")
@@ -1265,6 +1461,8 @@ namespace BarberBook.Data.Migrations
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("Branch");
 
                     b.Navigation("CreatedBy");
 
@@ -1361,6 +1559,16 @@ namespace BarberBook.Data.Migrations
                     b.Navigation("Appointments");
 
                     b.Navigation("Barbers");
+
+                    b.Navigation("Equipment");
+
+                    b.Navigation("ProductSales");
+
+                    b.Navigation("Purchases");
+
+                    b.Navigation("StockMovements");
+
+                    b.Navigation("Users");
                 });
 
             modelBuilder.Entity("BarberBook.Data.Entities.Equipment", b =>

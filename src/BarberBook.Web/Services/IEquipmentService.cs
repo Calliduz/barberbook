@@ -32,7 +32,7 @@ public interface IEquipmentService
         int barberId, bool activeOnly = false, CancellationToken ct = default);
 
     Task<IReadOnlyList<EquipmentDto>> GetUnassignedEquipmentAsync(
-        CancellationToken ct = default);
+        int? branchId = null, CancellationToken ct = default);
 
     // Inspections and Quality Monitoring (HW-3, SC-12, AF-13, INV-02)
     Task<(bool Success, string? Error, EquipmentCheckDto? Check)> LogInspectionAsync(
@@ -42,10 +42,10 @@ public interface IEquipmentService
         int equipmentId, CancellationToken ct = default);
 
     Task<IReadOnlyList<EquipmentCheckDto>> GetRecentChecksAsync(
-        int limit = 20, CancellationToken ct = default);
+        int limit = 20, int? branchId = null, CancellationToken ct = default);
 
     Task<EquipmentMonitoringResponse> GetEquipmentMonitoringAsync(
-        CancellationToken ct = default);
+        int? branchId = null, CancellationToken ct = default);
 
     // Barber-scoped equipment operations (BF-6, INV-07, AS-04)
     Task<IReadOnlyList<EquipmentMonitoringItemDto>> GetBarberActiveEquipmentAsync(

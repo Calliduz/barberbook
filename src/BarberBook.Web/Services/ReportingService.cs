@@ -1,10 +1,12 @@
 using System.Globalization;
 using BarberBook.Data;
+using BarberBook.Data.Entities;
 using BarberBook.Data.Enums;
 using BarberBook.Web.Common;
 using BarberBook.Web.Models.Reports;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
+using NodaTime.Text;
 
 namespace BarberBook.Web.Services;
 
@@ -12,29 +14,49 @@ public class ReportingService : IReportingService
 {
     private readonly BarberBookDbContext _dbContext;
     private readonly DateTimeZone _zone;
+    private readonly IClock _clock;
 
-    public ReportingService(BarberBookDbContext dbContext, DateTimeZone? zone = null)
+    public ReportingService(BarberBookDbContext dbContext, DateTimeZone? zone = null, IClock? clock = null)
     {
         _dbContext = dbContext;
         _zone = zone ?? DateTimeZoneProviders.Tzdb["Asia/Manila"];
+        _clock = clock ?? SystemClock.Instance;
+    }
+
+    private async Task<string> ResolveBranchNameAsync(int? branchId, CancellationToken ct)
+    {
+        if (!branchId.HasValue) return "All Branches";
+        return await _dbContext.Branches
+            .AsNoTracking()
+            .Where(b => b.Id == branchId.Value)
+            .Select(b => b.Name)
+            .FirstOrDefaultAsync(ct) ?? "Branch";
     }
 
     /// <inheritdoc />
-    public async Task<DailySalesReportDto> GetDailySalesAsync(LocalDate date, CancellationToken ct = default)
+    public async Task<DailySalesReportDto> GetDailySalesAsync(LocalDate date, int? branchId = null, CancellationToken ct = default)
     {
         // Scheduled date in Asia/Manila (BR-11)
         var dayStartUtc = date.AtStartOfDayInZone(_zone).ToInstant();
         var nextDayStartUtc = date.PlusDays(1).AtStartOfDayInZone(_zone).ToInstant();
+        var branchName = branchId.HasValue ? await ResolveBranchNameAsync(branchId, ct) : null;
 
         // Rule BR-07: Only appointments with status "completed" count in sales
         // Rule BR-08: Amount taken from appointment's price snapshot
-        var appointments = await _dbContext.Appointments
+        var apptsQuery = _dbContext.Appointments
             .AsNoTracking()
             .Include(a => a.Customer)
             .Include(a => a.Barber)
             .Where(a => a.Status == AppointmentStatus.Completed &&
                         a.StartsAt >= dayStartUtc &&
-                        a.StartsAt < nextDayStartUtc)
+                        a.StartsAt < nextDayStartUtc);
+
+        if (branchId.HasValue)
+        {
+            apptsQuery = apptsQuery.Where(a => a.BranchId == branchId.Value || a.Barber.BranchId == branchId.Value);
+        }
+
+        var appointments = await apptsQuery
             .OrderBy(a => a.StartsAt)
             .ToListAsync(ct);
 
@@ -84,15 +106,22 @@ public class ReportingService : IReportingService
             .ThenBy(g => g.Name)
             .ToList();
 
-        // HW-2, INV-06: Query product sales on that day in Asia/Manila
-        var daySales = await _dbContext.ProductSales
+        // HW-2, INV-06: Query non-voided product sales on that day in Asia/Manila
+        var daySalesQuery = _dbContext.ProductSales
             .AsNoTracking()
+            .Include(s => s.Customer)
             .Include(s => s.Items)
-            .Where(s => s.SoldAt >= dayStartUtc && s.SoldAt < nextDayStartUtc)
-            .ToListAsync(ct);
+            .Where(s => !s.IsVoided && s.SoldAt >= dayStartUtc && s.SoldAt < nextDayStartUtc);
+
+        if (branchId.HasValue)
+        {
+            daySalesQuery = daySalesQuery.Where(s => s.BranchId == branchId.Value);
+        }
+
+        var daySales = await daySalesQuery.ToListAsync(ct);
 
         var productSalesItems = daySales.SelectMany(s => s.Items).ToList();
-        var productSalesTotal = productSalesItems.Sum(i => i.LineTotal);
+        var productSalesTotal = daySales.Sum(s => s.TotalAmount);
 
         var productSalesPerProduct = productSalesItems
             .GroupBy(i => i.ProductName)
@@ -143,6 +172,8 @@ public class ReportingService : IReportingService
         {
             Date = date,
             DateFormatted = date.ToString("MMMM d, yyyy", CultureInfo.InvariantCulture),
+            BranchId = branchId,
+            BranchName = branchName,
             TotalSales = totalSales,
             FormattedTotalSales = FormattingHelpers.FormatPeso(totalSales),
             CompletedCount = items.Count,
@@ -163,7 +194,7 @@ public class ReportingService : IReportingService
     }
 
     /// <inheritdoc />
-    public async Task<MonthlySalesReportDto> GetMonthlySalesAsync(int year, int month, CancellationToken ct = default)
+    public async Task<MonthlySalesReportDto> GetMonthlySalesAsync(int year, int month, int? branchId = null, CancellationToken ct = default)
     {
         if (month < 1 || month > 12)
         {
@@ -174,31 +205,44 @@ public class ReportingService : IReportingService
         var nextMonthStart = monthStart.PlusMonths(1);
         var monthStartUtc = monthStart.AtStartOfDayInZone(_zone).ToInstant();
         var nextMonthStartUtc = nextMonthStart.AtStartOfDayInZone(_zone).ToInstant();
+        var branchName = branchId.HasValue ? await ResolveBranchNameAsync(branchId, ct) : null;
 
         // Query all completed appointments in the month in Asia/Manila (BR-07, BR-11)
-        var appointments = await _dbContext.Appointments
+        var apptsQuery = _dbContext.Appointments
             .AsNoTracking()
             .Include(a => a.Barber)
             .Where(a => a.Status == AppointmentStatus.Completed &&
                         a.StartsAt >= monthStartUtc &&
-                        a.StartsAt < nextMonthStartUtc)
-            .ToListAsync(ct);
+                        a.StartsAt < nextMonthStartUtc);
+
+        if (branchId.HasValue)
+        {
+            apptsQuery = apptsQuery.Where(a => a.BranchId == branchId.Value || a.Barber.BranchId == branchId.Value);
+        }
+
+        var appointments = await apptsQuery.ToListAsync(ct);
 
         // Group appointments by their local calendar date in Asia/Manila
         var appointmentsByDate = appointments
             .GroupBy(a => a.StartsAt.InZone(_zone).Date)
             .ToDictionary(g => g.Key, g => g.ToList());
 
-        // HW-2, INV-06: Query product sales in month
-        var monthProductSales = await _dbContext.ProductSales
+        // HW-2, INV-06: Query non-voided product sales in month
+        var monthSalesQuery = _dbContext.ProductSales
             .AsNoTracking()
             .Include(s => s.Items)
-            .Where(s => s.SoldAt >= monthStartUtc && s.SoldAt < nextMonthStartUtc)
-            .ToListAsync(ct);
+            .Where(s => !s.IsVoided && s.SoldAt >= monthStartUtc && s.SoldAt < nextMonthStartUtc);
+
+        if (branchId.HasValue)
+        {
+            monthSalesQuery = monthSalesQuery.Where(s => s.BranchId == branchId.Value);
+        }
+
+        var monthProductSales = await monthSalesQuery.ToListAsync(ct);
 
         var productSalesByDate = monthProductSales
             .GroupBy(s => s.SoldAt.InZone(_zone).Date)
-            .ToDictionary(g => g.Key, g => g.SelectMany(s => s.Items).ToList());
+            .ToDictionary(g => g.Key, g => g.ToList());
 
         // Day-by-day totals for EVERY day of the month (zero days included)
         var daysInMonth = monthStart.Calendar.GetDaysInMonth(year, month);
@@ -217,9 +261,9 @@ public class ReportingService : IReportingService
             }
 
             decimal dayProductSales = 0m;
-            if (productSalesByDate.TryGetValue(dayDate, out var dayPItems) && dayPItems.Count > 0)
+            if (productSalesByDate.TryGetValue(dayDate, out var daySalesList) && daySalesList.Count > 0)
             {
-                dayProductSales = dayPItems.Sum(i => i.LineTotal);
+                dayProductSales = daySalesList.Sum(s => s.TotalAmount);
             }
 
             var dayGrandTotal = dayServiceSales + dayProductSales;
@@ -272,7 +316,7 @@ public class ReportingService : IReportingService
 
         // Product sales breakdowns
         var allMonthPItems = monthProductSales.SelectMany(s => s.Items).ToList();
-        var monthProductSalesTotal = allMonthPItems.Sum(i => i.LineTotal);
+        var monthProductSalesTotal = monthProductSales.Sum(s => s.TotalAmount);
         var monthGrandTotal = totalSales + monthProductSalesTotal;
 
         var productSalesPerProduct = allMonthPItems
@@ -293,6 +337,8 @@ public class ReportingService : IReportingService
             Year = year,
             Month = month,
             MonthName = monthStart.ToString("MMMM", CultureInfo.InvariantCulture),
+            BranchId = branchId,
+            BranchName = branchName,
             TotalSales = totalSales,
             FormattedTotalSales = FormattingHelpers.FormatPeso(totalSales),
             CompletedCount = totalCompleted,
@@ -449,6 +495,620 @@ public class ReportingService : IReportingService
             FormattedShopNetShare = FormattingHelpers.FormatPeso(shopNetShare),
             CompletedCount = items.Count,
             Transactions = items
+        };
+    }
+
+    /// <inheritdoc />
+    public async Task<EndOfDayManifestDto> GetEndOfDayManifestAsync(LocalDate date, int? branchId = null, CancellationToken ct = default)
+    {
+        var dayStartUtc = date.AtStartOfDayInZone(_zone).ToInstant();
+        var nextDayStartUtc = date.PlusDays(1).AtStartOfDayInZone(_zone).ToInstant();
+        var branchName = await ResolveBranchNameAsync(branchId, ct);
+
+        var apptsQuery = _dbContext.Appointments
+            .AsNoTracking()
+            .Include(a => a.Customer)
+            .Include(a => a.Barber)
+            .Where(a => a.Status == AppointmentStatus.Completed &&
+                        a.StartsAt >= dayStartUtc &&
+                        a.StartsAt < nextDayStartUtc);
+
+        if (branchId.HasValue)
+        {
+            apptsQuery = apptsQuery.Where(a => a.BranchId == branchId.Value || a.Barber.BranchId == branchId.Value);
+        }
+
+        var completedAppts = await apptsQuery.OrderBy(a => a.StartsAt).ToListAsync(ct);
+
+        var salesQuery = _dbContext.ProductSales
+            .AsNoTracking()
+            .Include(s => s.Customer)
+            .Include(s => s.Branch)
+            .Include(s => s.RecordedBy)
+            .Include(s => s.Items)
+            .Where(s => s.SoldAt >= dayStartUtc && s.SoldAt < nextDayStartUtc);
+
+        if (branchId.HasValue)
+        {
+            salesQuery = salesQuery.Where(s => s.BranchId == branchId.Value);
+        }
+
+        var allSales = await salesQuery.OrderBy(s => s.SoldAt).ToListAsync(ct);
+        var settledSales = allSales.Where(s => !s.IsVoided).ToList();
+        var voidedSales = allSales.Where(s => s.IsVoided).ToList();
+
+        var serviceRevenue = completedAppts.Sum(a => a.Price);
+        var productRevenue = settledSales.Sum(s => s.TotalAmount);
+        var totalDiscounts = completedAppts.Sum(a => a.DiscountAmount) + settledSales.Sum(s => s.DiscountAmount);
+        var grandTotal = serviceRevenue + productRevenue;
+
+        // Payment breakdown across both services and settled product sales
+        var methodTotals = new Dictionary<string, (int Count, decimal Service, decimal Product)>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var a in completedAppts)
+        {
+            var method = string.IsNullOrWhiteSpace(a.PaymentMethod) ? "Cash" : a.PaymentMethod.Trim();
+            methodTotals.TryGetValue(method, out var cur);
+            methodTotals[method] = (cur.Count + 1, cur.Service + a.Price, cur.Product);
+        }
+
+        foreach (var s in settledSales)
+        {
+            var method = string.IsNullOrWhiteSpace(s.PaymentMethod) ? "Cash" : s.PaymentMethod.Trim();
+            methodTotals.TryGetValue(method, out var cur);
+            methodTotals[method] = (cur.Count + 1, cur.Service, cur.Product + s.TotalAmount);
+        }
+
+        var paymentBreakdown = methodTotals
+            .Select(kvp => new PaymentMethodBreakdownDto
+            {
+                Method = kvp.Key,
+                TransactionCount = kvp.Value.Count,
+                ServiceAmount = kvp.Value.Service,
+                ProductAmount = kvp.Value.Product,
+                TotalAmount = kvp.Value.Service + kvp.Value.Product,
+                FormattedTotalAmount = FormattingHelpers.FormatPeso(kvp.Value.Service + kvp.Value.Product)
+            })
+            .OrderByDescending(p => p.TotalAmount)
+            .ToList();
+
+        var staffTotals = new List<StaffManifestTotalDto>();
+        staffTotals.AddRange(completedAppts
+            .GroupBy(a => a.Barber.DisplayName)
+            .Select(g => new StaffManifestTotalDto
+            {
+                StaffName = g.Key,
+                RoleLabel = "Barber (Services)",
+                TransactionCount = g.Count(),
+                TotalAmount = g.Sum(a => a.Price),
+                FormattedTotalAmount = FormattingHelpers.FormatPeso(g.Sum(a => a.Price))
+            }));
+
+        staffTotals.AddRange(settledSales
+            .GroupBy(s => s.RecordedBy?.FullName ?? "Shop Counter")
+            .Select(g => new StaffManifestTotalDto
+            {
+                StaffName = g.Key,
+                RoleLabel = "Counter (Products)",
+                TransactionCount = g.Count(),
+                TotalAmount = g.Sum(s => s.TotalAmount),
+                FormattedTotalAmount = FormattingHelpers.FormatPeso(g.Sum(s => s.TotalAmount))
+            }));
+
+        staffTotals = staffTotals
+            .OrderByDescending(s => s.TotalAmount)
+            .ThenBy(s => s.StaffName)
+            .ToList();
+
+        var entries = new List<DailySalesLineItemDto>();
+        int idx = 1;
+        foreach (var a in completedAppts)
+        {
+            entries.Add(new DailySalesLineItemDto
+            {
+                No = idx++,
+                AppointmentId = a.Id,
+                ReferenceCode = a.ReferenceCode,
+                Time = a.StartsAt.InZone(_zone).ToString("h:mm tt", CultureInfo.InvariantCulture),
+                Customer = a.Customer.FullName,
+                Barber = a.Barber.DisplayName,
+                Service = $"{a.ServiceName} ({(string.IsNullOrWhiteSpace(a.PaymentMethod) ? "Cash" : a.PaymentMethod)})",
+                Amount = a.Price,
+                FormattedAmount = FormattingHelpers.FormatPeso(a.Price),
+                ItemType = "Service"
+            });
+        }
+        foreach (var s in settledSales)
+        {
+            var summaryNames = string.Join(", ", s.Items.Select(i => $"{i.ProductName} x{i.Quantity}"));
+            entries.Add(new DailySalesLineItemDto
+            {
+                No = idx++,
+                AppointmentId = 0,
+                ReferenceCode = $"PS-{s.Id:D5}",
+                Time = s.SoldAt.InZone(_zone).ToString("h:mm tt", CultureInfo.InvariantCulture),
+                Customer = s.Customer?.FullName ?? "Walk-in Customer",
+                Barber = s.RecordedBy?.FullName ?? "Shop Counter",
+                Service = $"{summaryNames} ({(string.IsNullOrWhiteSpace(s.PaymentMethod) ? "Cash" : s.PaymentMethod)})",
+                Amount = s.TotalAmount,
+                FormattedAmount = FormattingHelpers.FormatPeso(s.TotalAmount),
+                ItemType = "Retail Product"
+            });
+        }
+
+        var voidedDtos = voidedSales.Select(v => new VoidedSaleItemDto
+        {
+            SaleId = v.Id,
+            ReferenceCode = $"PS-{v.Id:D5}",
+            Time = v.SoldAt.InZone(_zone).ToString("h:mm tt", CultureInfo.InvariantCulture),
+            BranchName = v.Branch?.Name ?? "Shared",
+            Amount = v.TotalAmount,
+            FormattedAmount = FormattingHelpers.FormatPeso(v.TotalAmount),
+            VoidReason = v.VoidReason
+        }).ToList();
+
+        var expectedCash = methodTotals.TryGetValue("Cash", out var cashTuple)
+            ? cashTuple.Service + cashTuple.Product
+            : 0m;
+
+        var cashRecord = await _dbContext.DailyCashCounts
+            .AsNoTracking()
+            .Include(c => c.RecordedBy)
+            .FirstOrDefaultAsync(c => c.Date == date && c.BranchId == branchId, ct);
+
+        var cashDto = new DailyCashCountDto
+        {
+            IsRecorded = cashRecord != null,
+            ExpectedCash = expectedCash,
+            FormattedExpectedCash = FormattingHelpers.FormatPeso(expectedCash),
+            ActualCashCounted = cashRecord?.ActualCashCounted ?? 0m,
+            FormattedActualCashCounted = FormattingHelpers.FormatPeso(cashRecord?.ActualCashCounted ?? 0m),
+            Variance = cashRecord != null ? cashRecord.ActualCashCounted - expectedCash : 0m,
+            FormattedVariance = FormattingHelpers.FormatPeso(cashRecord != null ? cashRecord.ActualCashCounted - expectedCash : 0m),
+            Notes = cashRecord?.Notes,
+            RecordedByName = cashRecord?.RecordedBy?.FullName,
+            RecordedAtFormatted = cashRecord?.RecordedAt.InZone(_zone).ToString("MMM d, yyyy · h:mm tt", CultureInfo.InvariantCulture)
+        };
+
+        return new EndOfDayManifestDto
+        {
+            Date = date,
+            DateFormatted = date.ToString("MMMM d, yyyy", CultureInfo.InvariantCulture),
+            BranchId = branchId,
+            BranchName = branchName,
+            CompletedServicesCount = completedAppts.Count,
+            ServiceRevenue = serviceRevenue,
+            FormattedServiceRevenue = FormattingHelpers.FormatPeso(serviceRevenue),
+            ProductSalesCount = settledSales.Count,
+            ProductRevenue = productRevenue,
+            FormattedProductRevenue = FormattingHelpers.FormatPeso(productRevenue),
+            TotalDiscounts = totalDiscounts,
+            FormattedTotalDiscounts = FormattingHelpers.FormatPeso(totalDiscounts),
+            GrandTotal = grandTotal,
+            FormattedGrandTotal = FormattingHelpers.FormatPeso(grandTotal),
+            VoidedSalesCount = voidedDtos.Count,
+            VoidedSalesAmount = voidedDtos.Sum(v => v.Amount),
+            FormattedVoidedSalesAmount = FormattingHelpers.FormatPeso(voidedDtos.Sum(v => v.Amount)),
+            PaymentBreakdown = paymentBreakdown,
+            StaffTotals = staffTotals,
+            VoidedSales = voidedDtos,
+            Entries = entries,
+            CashReconciliation = cashDto
+        };
+    }
+
+    /// <inheritdoc />
+    public async Task<DailyCashCountDto> SaveDailyCashCountAsync(SaveDailyCashCountRequest request, int? userId, CancellationToken ct = default)
+    {
+        var date = LocalDatePattern.Iso.Parse(request.Date?.Trim() ?? string.Empty).TryGetValue(_clock.GetCurrentInstant().InZone(_zone).Date, out var parsed)
+            ? parsed
+            : _clock.GetCurrentInstant().InZone(_zone).Date;
+
+        var manifest = await GetEndOfDayManifestAsync(date, request.BranchId, ct);
+        var expectedCash = manifest.CashReconciliation.ExpectedCash;
+        var variance = request.ActualCashCounted - expectedCash;
+        var now = _clock.GetCurrentInstant();
+
+        // Explicit upsert in code because PostgreSQL treats NULL BranchIds as distinct in unique indexes
+        var existing = await _dbContext.DailyCashCounts
+            .FirstOrDefaultAsync(c => c.Date == date && c.BranchId == request.BranchId, ct);
+
+        if (existing == null)
+        {
+            existing = new DailyCashCount
+            {
+                Date = date,
+                BranchId = request.BranchId,
+                ExpectedCash = expectedCash,
+                ActualCashCounted = request.ActualCashCounted,
+                Variance = variance,
+                Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim(),
+                RecordedById = userId,
+                RecordedAt = now
+            };
+            _dbContext.DailyCashCounts.Add(existing);
+        }
+        else
+        {
+            existing.ExpectedCash = expectedCash;
+            existing.ActualCashCounted = request.ActualCashCounted;
+            existing.Variance = variance;
+            existing.Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
+            existing.RecordedById = userId;
+            existing.RecordedAt = now;
+        }
+
+        await _dbContext.SaveChangesAsync(ct);
+
+        var recorderName = userId.HasValue
+            ? await _dbContext.Users.Where(u => u.Id == userId.Value).Select(u => u.FullName).FirstOrDefaultAsync(ct)
+            : null;
+
+        return new DailyCashCountDto
+        {
+            IsRecorded = true,
+            ExpectedCash = expectedCash,
+            FormattedExpectedCash = FormattingHelpers.FormatPeso(expectedCash),
+            ActualCashCounted = existing.ActualCashCounted,
+            FormattedActualCashCounted = FormattingHelpers.FormatPeso(existing.ActualCashCounted),
+            Variance = existing.Variance,
+            FormattedVariance = FormattingHelpers.FormatPeso(existing.Variance),
+            Notes = existing.Notes,
+            RecordedByName = recorderName,
+            RecordedAtFormatted = existing.RecordedAt.InZone(_zone).ToString("MMM d, yyyy · h:mm tt", CultureInfo.InvariantCulture)
+        };
+    }
+
+    /// <inheritdoc />
+    public async Task<InventoryReportDto> GetInventoryReportAsync(
+        int? branchId = null,
+        LocalDate? startDate = null,
+        LocalDate? endDate = null,
+        string? movementType = null,
+        CancellationToken ct = default)
+    {
+        var branchName = await ResolveBranchNameAsync(branchId, ct);
+
+        var products = await _dbContext.Products
+            .AsNoTracking()
+            .Where(p => p.IsActive)
+            .OrderBy(p => p.Name)
+            .ToListAsync(ct);
+
+        var stockQuery = _dbContext.StockMovements.AsNoTracking();
+        if (branchId.HasValue)
+        {
+            stockQuery = stockQuery.Where(m => m.BranchId == branchId.Value);
+        }
+
+        var stockMap = await stockQuery
+            .GroupBy(m => m.ProductId)
+            .Select(g => new { ProductId = g.Key, Stock = g.Sum(x => x.Quantity) })
+            .ToDictionaryAsync(x => x.ProductId, x => x.Stock, ct);
+
+        var stockSummary = products.Select(p =>
+        {
+            var stock = stockMap.GetValueOrDefault(p.Id, 0);
+            var costValue = stock * p.CostPrice;
+            var retailValue = stock * p.SellPrice;
+            return new InventoryBranchStockRowDto
+            {
+                ProductId = p.Id,
+                Sku = p.Sku,
+                Name = p.Name,
+                Category = p.Category,
+                Unit = p.Unit,
+                CurrentStock = stock,
+                ReorderLevel = p.ReorderLevel,
+                IsLowStock = stock <= p.ReorderLevel,
+                CostValue = costValue,
+                FormattedCostValue = FormattingHelpers.FormatPeso(costValue),
+                RetailValue = retailValue,
+                FormattedRetailValue = FormattingHelpers.FormatPeso(retailValue)
+            };
+        }).ToList();
+
+        var movementsQuery = _dbContext.StockMovements
+            .AsNoTracking()
+            .Include(m => m.Product)
+            .Include(m => m.Branch)
+            .Include(m => m.CreatedBy)
+            .AsQueryable();
+
+        if (branchId.HasValue)
+        {
+            movementsQuery = movementsQuery.Where(m => m.BranchId == branchId.Value);
+        }
+
+        if (startDate.HasValue)
+        {
+            var startUtc = startDate.Value.AtStartOfDayInZone(_zone).ToInstant();
+            movementsQuery = movementsQuery.Where(m => m.CreatedAt >= startUtc);
+        }
+
+        if (endDate.HasValue)
+        {
+            var endUtc = endDate.Value.PlusDays(1).AtStartOfDayInZone(_zone).ToInstant();
+            movementsQuery = movementsQuery.Where(m => m.CreatedAt < endUtc);
+        }
+
+        if (!string.IsNullOrWhiteSpace(movementType) &&
+            Enum.TryParse<StockMovementType>(movementType.Trim(), true, out var parsedType))
+        {
+            movementsQuery = movementsQuery.Where(m => m.Type == parsedType);
+        }
+
+        var movementsRaw = await movementsQuery
+            .OrderByDescending(m => m.CreatedAt)
+            .ThenByDescending(m => m.Id)
+            .Take(100)
+            .ToListAsync(ct);
+
+        var movements = movementsRaw.Select(m => new InventoryMovementReportRowDto
+        {
+            Id = m.Id,
+            CreatedAtFormatted = m.CreatedAt.InZone(_zone).ToString("MMM d, yyyy · h:mm tt", CultureInfo.InvariantCulture),
+            BranchName = m.Branch?.Name ?? "Shared",
+            ProductName = m.Product.Name,
+            Sku = m.Product.Sku,
+            Type = m.Type.ToString(),
+            Quantity = m.Quantity,
+            Reason = m.Reason,
+            ActorName = m.CreatedBy?.FullName
+        }).ToList();
+
+        var totalCostVal = stockSummary.Sum(s => s.CostValue);
+        var totalRetailVal = stockSummary.Sum(s => s.RetailValue);
+
+        return new InventoryReportDto
+        {
+            BranchId = branchId,
+            BranchName = branchName,
+            TotalActiveProducts = stockSummary.Count,
+            LowStockCount = stockSummary.Count(s => s.IsLowStock),
+            OutOfStockCount = stockSummary.Count(s => s.CurrentStock <= 0),
+            TotalCostValuation = totalCostVal,
+            FormattedTotalCostValuation = FormattingHelpers.FormatPeso(totalCostVal),
+            TotalRetailValuation = totalRetailVal,
+            FormattedTotalRetailValuation = FormattingHelpers.FormatPeso(totalRetailVal),
+            StockSummary = stockSummary,
+            Movements = movements
+        };
+    }
+
+    /// <inheritdoc />
+    public async Task<EquipmentReportDto> GetEquipmentReportAsync(int? branchId = null, CancellationToken ct = default)
+    {
+        var today = _clock.GetCurrentInstant().InZone(_zone).Date;
+        var branchName = await ResolveBranchNameAsync(branchId, ct);
+
+        var eqQuery = _dbContext.Equipment
+            .AsNoTracking()
+            .Include(e => e.Branch)
+            .AsQueryable();
+
+        if (branchId.HasValue)
+        {
+            eqQuery = eqQuery.Where(e => e.BranchId == branchId.Value);
+        }
+
+        var equipment = await eqQuery.OrderBy(e => e.AssetTag).ToListAsync(ct);
+        var eqIds = equipment.Select(e => e.Id).ToList();
+
+        var activeAssignments = await _dbContext.EquipmentAssignments
+            .AsNoTracking()
+            .Include(a => a.Barber)
+            .Where(a => eqIds.Contains(a.EquipmentId) && a.ReturnedAt == null)
+            .ToListAsync(ct);
+
+        var assignmentByEq = activeAssignments
+            .GroupBy(a => a.EquipmentId)
+            .ToDictionary(g => g.Key, g => g.First().Barber.DisplayName);
+
+        var checksQuery = _dbContext.EquipmentChecks
+            .AsNoTracking()
+            .Include(c => c.Equipment)
+                .ThenInclude(e => e.Branch)
+            .Include(c => c.CheckedBy)
+            .Where(c => eqIds.Contains(c.EquipmentId));
+
+        var allChecks = await checksQuery
+            .OrderByDescending(c => c.CheckedAt)
+            .ThenByDescending(c => c.Id)
+            .ToListAsync(ct);
+
+        var latestCheckByEq = allChecks
+            .GroupBy(c => c.EquipmentId)
+            .ToDictionary(g => g.Key, g => g.First());
+
+        int overdueCount = 0;
+        var flaggedItems = new List<EquipmentReportItemRowDto>();
+
+        foreach (var eq in equipment.Where(e => e.Status != EquipmentStatus.Retired))
+        {
+            latestCheckByEq.TryGetValue(eq.Id, out var latestCheck);
+            var reasons = new List<string>();
+            int daysOverdue = 0;
+
+            if (eq.Condition == EquipmentCondition.Poor)
+                reasons.Add("Poor Condition");
+            if (eq.Status == EquipmentStatus.UnderMaintenance)
+                reasons.Add("Under Maintenance");
+            else if (eq.Status == EquipmentStatus.OutOfService)
+                reasons.Add("Out of Service");
+
+            if (latestCheck != null && today > latestCheck.NextCheckDue)
+            {
+                daysOverdue = Period.Between(latestCheck.NextCheckDue, today, PeriodUnits.Days).Days;
+                overdueCount++;
+                reasons.Add($"Overdue ({daysOverdue}d)");
+            }
+
+            if (reasons.Count > 0)
+            {
+                flaggedItems.Add(new EquipmentReportItemRowDto
+                {
+                    Id = eq.Id,
+                    AssetTag = eq.AssetTag,
+                    Name = eq.Name,
+                    Category = eq.Category,
+                    BranchName = eq.Branch?.Name ?? "Unassigned",
+                    Condition = eq.Condition.ToString(),
+                    Status = eq.Status.ToString(),
+                    AssignedBarber = assignmentByEq.GetValueOrDefault(eq.Id),
+                    NextCheckDue = latestCheck?.NextCheckDue.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    DaysOverdue = daysOverdue,
+                    FlagSummary = string.Join(" · ", reasons)
+                });
+            }
+        }
+
+        var recentInspections = allChecks.Take(40).Select(c => new EquipmentInspectionLogRowDto
+        {
+            Id = c.Id,
+            CheckedAtFormatted = c.CheckedAt.InZone(_zone).ToString("MMM d, yyyy · h:mm tt", CultureInfo.InvariantCulture),
+            AssetTag = c.Equipment.AssetTag,
+            EquipmentName = c.Equipment.Name,
+            BranchName = c.Equipment.Branch?.Name ?? "Unassigned",
+            Condition = c.Condition.ToString(),
+            NextCheckDue = c.NextCheckDue.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            CheckedByName = c.CheckedBy?.FullName ?? "Admin",
+            Notes = c.Notes
+        }).ToList();
+
+        return new EquipmentReportDto
+        {
+            BranchId = branchId,
+            BranchName = branchName,
+            TotalEquipment = equipment.Count,
+            InServiceCount = equipment.Count(e => e.Status == EquipmentStatus.InService),
+            UnderMaintenanceCount = equipment.Count(e => e.Status == EquipmentStatus.UnderMaintenance),
+            OutOfServiceCount = equipment.Count(e => e.Status == EquipmentStatus.OutOfService),
+            RetiredCount = equipment.Count(e => e.Status == EquipmentStatus.Retired),
+            PoorConditionCount = equipment.Count(e => e.Status != EquipmentStatus.Retired && e.Condition == EquipmentCondition.Poor),
+            OverdueCount = overdueCount,
+            FlaggedItems = flaggedItems,
+            RecentInspections = recentInspections
+        };
+    }
+
+    /// <inheritdoc />
+    public async Task<BranchComparisonReportDto> GetBranchComparisonAsync(
+        LocalDate? startDate = null,
+        LocalDate? endDate = null,
+        CancellationToken ct = default)
+    {
+        var branches = await _dbContext.Branches
+            .AsNoTracking()
+            .Where(b => b.IsActive)
+            .OrderBy(b => b.Name)
+            .ToListAsync(ct);
+
+        var startUtc = startDate?.AtStartOfDayInZone(_zone).ToInstant();
+        var endUtc = endDate?.PlusDays(1).AtStartOfDayInZone(_zone).ToInstant();
+
+        var apptsQuery = _dbContext.Appointments
+            .AsNoTracking()
+            .Include(a => a.Barber)
+            .Where(a => a.Status == AppointmentStatus.Completed);
+
+        var salesQuery = _dbContext.ProductSales
+            .AsNoTracking()
+            .Where(s => !s.IsVoided);
+
+        if (startUtc.HasValue)
+        {
+            apptsQuery = apptsQuery.Where(a => a.StartsAt >= startUtc.Value);
+            salesQuery = salesQuery.Where(s => s.SoldAt >= startUtc.Value);
+        }
+
+        if (endUtc.HasValue)
+        {
+            apptsQuery = apptsQuery.Where(a => a.StartsAt < endUtc.Value);
+            salesQuery = salesQuery.Where(s => s.SoldAt < endUtc.Value);
+        }
+
+        var completedAppts = await apptsQuery.ToListAsync(ct);
+        var settledSales = await salesQuery.ToListAsync(ct);
+
+        var activeBarbers = await _dbContext.Barbers
+            .AsNoTracking()
+            .Where(b => b.IsActive && b.User.IsActive)
+            .Select(b => new { b.Id, b.BranchId })
+            .ToListAsync(ct);
+
+        var activeProducts = await _dbContext.Products
+            .AsNoTracking()
+            .Where(p => p.IsActive)
+            .Select(p => new { p.Id, p.ReorderLevel })
+            .ToListAsync(ct);
+
+        var branchMovements = await _dbContext.StockMovements
+            .AsNoTracking()
+            .Where(m => m.BranchId != null)
+            .GroupBy(m => new { BranchId = m.BranchId!.Value, m.ProductId })
+            .Select(g => new { g.Key.BranchId, g.Key.ProductId, Stock = g.Sum(x => x.Quantity) })
+            .ToListAsync(ct);
+
+        var activeEq = await _dbContext.Equipment
+            .AsNoTracking()
+            .Where(e => e.Status != EquipmentStatus.Retired && e.BranchId != null)
+            .ToListAsync(ct);
+
+        var rows = branches.Select(b =>
+        {
+            var bAppts = completedAppts.Where(a => (a.BranchId ?? a.Barber.BranchId) == b.Id).ToList();
+            var bSales = settledSales.Where(s => s.BranchId == b.Id).ToList();
+            var serviceRev = bAppts.Sum(a => a.Price);
+            var productRev = bSales.Sum(s => s.TotalAmount);
+            var grandTotal = serviceRev + productRev;
+
+            var stockByProd = branchMovements
+                .Where(m => m.BranchId == b.Id)
+                .ToDictionary(m => m.ProductId, m => m.Stock);
+
+            var lowStockCount = activeProducts.Count(p => stockByProd.GetValueOrDefault(p.Id, 0) <= p.ReorderLevel);
+            var flaggedEq = activeEq.Count(e => e.BranchId == b.Id &&
+                (e.Condition == EquipmentCondition.Poor ||
+                 e.Status == EquipmentStatus.UnderMaintenance ||
+                 e.Status == EquipmentStatus.OutOfService));
+
+            return new BranchComparisonRowDto
+            {
+                BranchId = b.Id,
+                BranchName = b.Name,
+                CompletedBookings = bAppts.Count,
+                ServiceRevenue = serviceRev,
+                FormattedServiceRevenue = FormattingHelpers.FormatPeso(serviceRev),
+                ProductRevenue = productRev,
+                FormattedProductRevenue = FormattingHelpers.FormatPeso(productRev),
+                GrandTotal = grandTotal,
+                FormattedGrandTotal = FormattingHelpers.FormatPeso(grandTotal),
+                ActiveBarbersCount = activeBarbers.Count(br => br.BranchId == b.Id),
+                LowStockCount = lowStockCount,
+                FlaggedEquipmentCount = flaggedEq
+            };
+        }).OrderByDescending(r => r.GrandTotal).ToList();
+
+        var totalService = rows.Sum(r => r.ServiceRevenue);
+        var totalProduct = rows.Sum(r => r.ProductRevenue);
+        var totalGrand = totalService + totalProduct;
+
+        var periodLabel = (startDate.HasValue || endDate.HasValue)
+            ? $"{startDate?.ToString("MMM d, yyyy", CultureInfo.InvariantCulture) ?? "Beginning"} – {endDate?.ToString("MMM d, yyyy", CultureInfo.InvariantCulture) ?? "Present"}"
+            : "All Recorded Activity";
+
+        return new BranchComparisonReportDto
+        {
+            PeriodLabel = periodLabel,
+            TotalCompletedBookings = rows.Sum(r => r.CompletedBookings),
+            ConsolidatedServiceRevenue = totalService,
+            FormattedConsolidatedServiceRevenue = FormattingHelpers.FormatPeso(totalService),
+            ConsolidatedProductRevenue = totalProduct,
+            FormattedConsolidatedProductRevenue = FormattingHelpers.FormatPeso(totalProduct),
+            ConsolidatedGrandTotal = totalGrand,
+            FormattedConsolidatedGrandTotal = FormattingHelpers.FormatPeso(totalGrand),
+            Branches = rows
         };
     }
 }

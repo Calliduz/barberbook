@@ -9,6 +9,8 @@ public class ApplicationUser : IdentityUser<int>
     public string FullName { get; set; } = string.Empty;
     public UserRole Role { get; set; } = UserRole.Customer;
     public bool IsActive { get; set; } = true;
+    public int? BranchId { get; set; }
+    public Branch? Branch { get; set; }
     public Instant CreatedAt { get; set; }
 
     // Navigation property

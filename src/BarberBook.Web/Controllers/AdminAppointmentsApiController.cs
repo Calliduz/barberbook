@@ -17,12 +17,13 @@ using NodaTime.Text;
 namespace BarberBook.Web.Controllers;
 
 [ApiController]
-[Authorize(Roles = "Admin")]
+[Authorize(Roles = AppRoles.Management)]
 [Route("api/admin/appointments")]
 public class AdminAppointmentsApiController : ControllerBase
 {
     private readonly BarberBookDbContext _dbContext;
     private readonly IAppointmentTransitionService _transitionService;
+    private readonly IBranchScopeService _branchScopeService;
     private readonly IClock _clock;
     private readonly IPurchaseSaleService _purchaseSaleService;
     private readonly DateTimeZone _zone;
@@ -30,12 +31,14 @@ public class AdminAppointmentsApiController : ControllerBase
     public AdminAppointmentsApiController(
         BarberBookDbContext dbContext,
         IAppointmentTransitionService transitionService,
+        IBranchScopeService branchScopeService,
         IClock clock,
         IPurchaseSaleService purchaseSaleService,
         DateTimeZone? zone = null)
     {
         _dbContext = dbContext;
         _transitionService = transitionService;
+        _branchScopeService = branchScopeService;
         _clock = clock;
         _purchaseSaleService = purchaseSaleService;
         _zone = zone ?? DateTimeZoneProviders.Tzdb["Asia/Manila"];
@@ -103,10 +106,11 @@ public class AdminAppointmentsApiController : ControllerBase
             dbQuery = dbQuery.Where(a => a.ServiceId == query.ServiceId.Value);
         }
 
-        // 5b. Branch Filter
-        if (query.BranchId.HasValue && query.BranchId.Value > 0)
+        // 5b. Branch Filter (Managers are locked to their assigned branch)
+        var effectiveBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, query.BranchId, cancellationToken);
+        if (effectiveBranchId.HasValue && effectiveBranchId.Value > 0)
         {
-            dbQuery = dbQuery.Where(a => a.BranchId == query.BranchId.Value || a.Barber.BranchId == query.BranchId.Value);
+            dbQuery = dbQuery.Where(a => a.BranchId == effectiveBranchId.Value || a.Barber.BranchId == effectiveBranchId.Value);
         }
 
         // 6. Text Search (Reference Code or Customer Name/Email/Phone)
@@ -227,15 +231,22 @@ public class AdminAppointmentsApiController : ControllerBase
             return Unauthorized();
         }
 
-        var actor = new TransitionActor(adminUserId, "Admin");
+        var actorRole = User.IsInRole(AppRoles.Owner) ? "Owner"
+            : User.IsBranchManager() ? "Manager"
+            : "Admin";
+        var assignedBranchId = User.IsBranchManager()
+            ? await _branchScopeService.GetAssignedBranchIdAsync(User, cancellationToken)
+            : null;
+        var actor = new TransitionActor(adminUserId, actorRole, BranchId: assignedBranchId);
 
         var transitionNote = request.Note;
+        string? paymentMethodToSave = null;
         if (!string.IsNullOrWhiteSpace(request.PaymentMethod))
         {
-            var pMethod = request.PaymentMethod.Trim();
+            paymentMethodToSave = request.PaymentMethod.Trim();
             transitionNote = string.IsNullOrWhiteSpace(transitionNote)
-                ? $"Settled via {pMethod}"
-                : $"[Payment: {pMethod}] {transitionNote.Trim()}";
+                ? $"Settled via {paymentMethodToSave}"
+                : $"[Payment: {paymentMethodToSave}] {transitionNote.Trim()}";
         }
 
         var result = await _transitionService.TransitionAsync(
@@ -243,6 +254,7 @@ public class AdminAppointmentsApiController : ControllerBase
             targetStatus,
             actor,
             transitionNote,
+            updateAction: paymentMethodToSave != null ? appt => { appt.PaymentMethod = paymentMethodToSave; } : null,
             cancellationToken: cancellationToken);
 
         if (!result.Success)
@@ -325,7 +337,13 @@ public class AdminAppointmentsApiController : ControllerBase
 
         var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
         int.TryParse(userIdClaim, out var adminUserId);
-        var actor = new TransitionActor(adminUserId, "Admin");
+        var actorRole = User.IsInRole(AppRoles.Owner) ? "Owner"
+            : User.IsBranchManager() ? "Manager"
+            : "Admin";
+        var assignedBranchId = User.IsBranchManager()
+            ? await _branchScopeService.GetAssignedBranchIdAsync(User, cancellationToken)
+            : null;
+        var actor = new TransitionActor(adminUserId, actorRole, BranchId: assignedBranchId);
 
         int successCount = 0;
         var errors = new List<string>();
@@ -372,6 +390,13 @@ public class AdminAppointmentsApiController : ControllerBase
         {
             return BadRequest(new ApiErrorResponse("INVALID_BARBER", "Selected barber is invalid or inactive."));
         }
+
+        if (!await _branchScopeService.CanAccessBranchAsync(User, barber.BranchId, cancellationToken))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN", "Branch managers can only create walk-in appointments for barbers in their assigned branch."));
+        }
+
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, request.BranchId, cancellationToken);
 
         var now = _clock.GetCurrentInstant();
         Instant startsAtInstant;
@@ -454,7 +479,7 @@ public class AdminAppointmentsApiController : ControllerBase
             ReferenceCode = refCode,
             CustomerId = customer.Id,
             BarberId = barber.Id,
-            BranchId = request.BranchId ?? barber.BranchId,
+            BranchId = scopedBranchId ?? barber.BranchId,
             ServiceId = service.Id,
             StartsAt = startsAtInstant,
             EndsAt = endsAtInstant,

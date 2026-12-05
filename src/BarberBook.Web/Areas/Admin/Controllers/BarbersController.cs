@@ -3,6 +3,7 @@ using BarberBook.Data.Entities;
 using BarberBook.Data.Enums;
 using BarberBook.Web.Common;
 using BarberBook.Web.Models.Admin;
+using BarberBook.Web.Services;
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -14,11 +15,12 @@ using BarberEntity = BarberBook.Data.Entities.Barber;
 namespace BarberBook.Web.Areas.Admin.Controllers;
 
 [Area("Admin")]
-[Authorize(Roles = "Admin")]
+[Authorize(Roles = AppRoles.Management)]
 public class BarbersController : Controller
 {
     private readonly BarberBookDbContext _dbContext;
     private readonly UserManager<ApplicationUser> _userManager;
+    private readonly IBranchScopeService _branchScopeService;
     private readonly IClock _clock;
     private readonly IWebHostEnvironment _env;
     private readonly IValidator<CreateBarberRequest> _createValidator;
@@ -28,6 +30,7 @@ public class BarbersController : Controller
     public BarbersController(
         BarberBookDbContext dbContext,
         UserManager<ApplicationUser> userManager,
+        IBranchScopeService branchScopeService,
         IClock clock,
         IWebHostEnvironment env,
         IValidator<CreateBarberRequest> createValidator,
@@ -36,6 +39,7 @@ public class BarbersController : Controller
     {
         _dbContext = dbContext;
         _userManager = userManager;
+        _branchScopeService = branchScopeService;
         _clock = clock;
         _env = env;
         _createValidator = createValidator;
@@ -54,10 +58,17 @@ public class BarbersController : Controller
         if (page < 1) page = 1;
         if (pageSize < 1 || pageSize > 50) pageSize = 10;
 
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User);
+
         var query = _dbContext.Barbers
             .Include(b => b.User)
             .Include(b => b.Appointments)
             .AsQueryable();
+
+        if (scopedBranchId.HasValue)
+        {
+            query = query.Where(b => b.BranchId == scopedBranchId.Value);
+        }
 
         // Status filter
         if (status.Equals("active", StringComparison.OrdinalIgnoreCase))
@@ -82,8 +93,13 @@ public class BarbersController : Controller
 
         var totalCount = await query.CountAsync();
 
-        var branches = await _dbContext.Branches
-            .Where(br => br.IsActive)
+        var branchesQuery = _dbContext.Branches.Where(br => br.IsActive);
+        if (scopedBranchId.HasValue)
+        {
+            branchesQuery = branchesQuery.Where(br => br.Id == scopedBranchId.Value);
+        }
+
+        var branches = await branchesQuery
             .OrderBy(br => br.Name)
             .Select(br => new BranchOptionDto { Id = br.Id, Name = br.Name })
             .ToListAsync();
@@ -111,8 +127,12 @@ public class BarbersController : Controller
             })
             .ToListAsync();
 
-        var totalActive = await _dbContext.Barbers.CountAsync(b => b.IsActive && b.User.IsActive);
-        var totalCompletedCuts = await _dbContext.Appointments.CountAsync(a => a.Status == AppointmentStatus.Completed);
+        var totalActive = scopedBranchId.HasValue
+            ? await _dbContext.Barbers.CountAsync(b => b.BranchId == scopedBranchId.Value && b.IsActive && b.User.IsActive)
+            : await _dbContext.Barbers.CountAsync(b => b.IsActive && b.User.IsActive);
+        var totalCompletedCuts = scopedBranchId.HasValue
+            ? await _dbContext.Appointments.CountAsync(a => a.Status == AppointmentStatus.Completed && (a.BranchId == scopedBranchId.Value || a.Barber.BranchId == scopedBranchId.Value))
+            : await _dbContext.Appointments.CountAsync(a => a.Status == AppointmentStatus.Completed);
 
         var viewModel = new BarberListViewModel
         {
@@ -149,6 +169,13 @@ public class BarbersController : Controller
             return IsJsonRequest()
                 ? NotFound(new ApiErrorResponse("NOT_FOUND", $"Barber with ID {id} not found."))
                 : NotFound();
+        }
+
+        if (!await _branchScopeService.CanAccessBranchAsync(User, barber.BranchId))
+        {
+            return IsJsonRequest()
+                ? StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN", "Branch managers can only view barbers in their assigned branch."))
+                : Forbid();
         }
 
         var dto = new AdminBarberItemDto
@@ -334,6 +361,7 @@ public class BarbersController : Controller
         }
 
         // 4. Create Barber Profile
+        var assignedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, request.BranchId);
         var barber = new BarberEntity
         {
             UserId = user.Id,
@@ -341,7 +369,7 @@ public class BarbersController : Controller
             Bio = string.IsNullOrWhiteSpace(request.Bio) ? null : request.Bio.Trim(),
             PhotoUrl = string.IsNullOrWhiteSpace(request.PhotoUrl) ? null : request.PhotoUrl.Trim(),
             Specialties = string.IsNullOrWhiteSpace(request.Specialties) ? null : request.Specialties.Trim(),
-            BranchId = request.BranchId,
+            BranchId = assignedBranchId,
             CommissionRate = commRate,
             IsActive = true
         };
@@ -422,6 +450,13 @@ public class BarbersController : Controller
                 : NotFound();
         }
 
+        if (!await _branchScopeService.CanAccessBranchAsync(User, barber.BranchId))
+        {
+            return (isApi || IsJsonRequest())
+                ? StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN", "Branch managers can only edit barbers in their assigned branch."))
+                : Forbid();
+        }
+
         // 3. Update barber & user details
         barber.DisplayName = request.DisplayName.Trim();
         barber.Bio = string.IsNullOrWhiteSpace(request.Bio) ? null : request.Bio.Trim();
@@ -430,7 +465,10 @@ public class BarbersController : Controller
             barber.PhotoUrl = request.PhotoUrl.Trim();
         }
         barber.Specialties = string.IsNullOrWhiteSpace(request.Specialties) ? null : request.Specialties.Trim();
-        barber.BranchId = request.BranchId;
+        if (User.IsBrandWide())
+        {
+            barber.BranchId = request.BranchId;
+        }
 
         if (request.CommissionRate.HasValue)
         {
@@ -502,6 +540,13 @@ public class BarbersController : Controller
                 : NotFound();
         }
 
+        if (!await _branchScopeService.CanAccessBranchAsync(User, barber.BranchId))
+        {
+            return IsJsonRequest()
+                ? StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN", "Branch managers can only view barbers in their assigned branch."))
+                : Forbid();
+        }
+
         var token = await _userManager.GeneratePasswordResetTokenAsync(barber.User);
         var result = await _userManager.ResetPasswordAsync(barber.User, token, request.NewPassword);
 
@@ -542,6 +587,13 @@ public class BarbersController : Controller
             return IsJsonRequest()
                 ? NotFound(new ApiErrorResponse("NOT_FOUND", $"Barber with ID {id} not found."))
                 : NotFound();
+        }
+
+        if (!await _branchScopeService.CanAccessBranchAsync(User, barber.BranchId))
+        {
+            return IsJsonRequest()
+                ? StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN", "Branch managers can only view barbers in their assigned branch."))
+                : Forbid();
         }
 
         // Toggle both barber profile and user account

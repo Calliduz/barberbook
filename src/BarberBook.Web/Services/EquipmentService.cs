@@ -192,16 +192,24 @@ public class EquipmentService : IEquipmentService
         }).ToList();
     }
 
-    public async Task<IReadOnlyList<EquipmentDto>> GetUnassignedEquipmentAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<EquipmentDto>> GetUnassignedEquipmentAsync(int? branchId = null, CancellationToken ct = default)
     {
         var assignedEquipmentIds = await _dbContext.EquipmentAssignments
             .Where(a => a.ReturnedAt == null)
             .Select(a => a.EquipmentId)
             .ToListAsync(ct);
 
-        var unassigned = await _dbContext.Equipment
+        var query = _dbContext.Equipment
             .AsNoTracking()
-            .Where(e => e.Status != EquipmentStatus.Retired && !assignedEquipmentIds.Contains(e.Id))
+            .Include(e => e.Branch)
+            .Where(e => e.Status != EquipmentStatus.Retired && !assignedEquipmentIds.Contains(e.Id));
+
+        if (branchId.HasValue)
+        {
+            query = query.Where(e => e.BranchId == branchId.Value);
+        }
+
+        var unassigned = await query
             .OrderBy(e => e.Category)
             .ThenBy(e => e.AssetTag)
             .ToListAsync(ct);
@@ -219,6 +227,8 @@ public class EquipmentService : IEquipmentService
             Condition = FormatEquipmentCondition(e.Condition),
             Status = FormatEquipmentStatus(e.Status),
             InspectionIntervalDays = e.InspectionIntervalDays,
+            BranchId = e.BranchId,
+            BranchName = e.Branch?.Name,
             Notes = e.Notes
         }).ToList();
     }
@@ -318,14 +328,22 @@ public class EquipmentService : IEquipmentService
         }).ToList();
     }
 
-    public async Task<IReadOnlyList<EquipmentCheckDto>> GetRecentChecksAsync(int limit = 20, CancellationToken ct = default)
+    public async Task<IReadOnlyList<EquipmentCheckDto>> GetRecentChecksAsync(int limit = 20, int? branchId = null, CancellationToken ct = default)
     {
         var today = _clock.GetCurrentInstant().InZone(_zone).Date;
 
-        var checks = await _dbContext.EquipmentChecks
+        var query = _dbContext.EquipmentChecks
             .AsNoTracking()
             .Include(c => c.Equipment)
             .Include(c => c.CheckedBy)
+            .AsQueryable();
+
+        if (branchId.HasValue)
+        {
+            query = query.Where(c => c.Equipment.BranchId == branchId.Value);
+        }
+
+        var checks = await query
             .OrderByDescending(c => c.CheckedAt)
             .Take(limit)
             .ToListAsync(ct);
@@ -346,17 +364,24 @@ public class EquipmentService : IEquipmentService
         }).ToList();
     }
 
-    public async Task<EquipmentMonitoringResponse> GetEquipmentMonitoringAsync(CancellationToken ct = default)
+    public async Task<EquipmentMonitoringResponse> GetEquipmentMonitoringAsync(int? branchId = null, CancellationToken ct = default)
     {
         var today = _clock.GetCurrentInstant().InZone(_zone).Date;
 
-        var equipmentList = await _dbContext.Equipment
+        var query = _dbContext.Equipment
             .AsNoTracking()
+            .Include(e => e.Branch)
             .Include(e => e.Assignments.Where(a => a.ReturnedAt == null))
                 .ThenInclude(a => a.Barber)
             .Include(e => e.Checks)
-            .Where(e => e.Status != EquipmentStatus.Retired)
-            .ToListAsync(ct);
+            .Where(e => e.Status != EquipmentStatus.Retired);
+
+        if (branchId.HasValue)
+        {
+            query = query.Where(e => e.BranchId == branchId.Value);
+        }
+
+        var equipmentList = await query.ToListAsync(ct);
 
         var monitoringItems = new List<EquipmentMonitoringItemDto>();
 
@@ -394,6 +419,8 @@ public class EquipmentService : IEquipmentService
                 Category = e.Category,
                 BrandModel = e.BrandModel,
                 SerialNo = e.SerialNo,
+                BranchId = e.BranchId,
+                BranchName = e.Branch?.Name,
                 Condition = FormatEquipmentCondition(e.Condition),
                 Status = FormatEquipmentStatus(e.Status),
                 CurrentBarberId = activeAssignment?.BarberId,
@@ -473,6 +500,8 @@ public class EquipmentService : IEquipmentService
                 Category = e.Category,
                 BrandModel = e.BrandModel,
                 SerialNo = e.SerialNo,
+                BranchId = e.BranchId,
+                BranchName = e.Branch?.Name,
                 Condition = FormatEquipmentCondition(e.Condition),
                 Status = FormatEquipmentStatus(e.Status),
                 CurrentBarberId = a.BarberId,

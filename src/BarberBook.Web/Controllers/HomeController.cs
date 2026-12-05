@@ -78,11 +78,21 @@ public class HomeController : Controller
 
     [HttpGet("services")]
     [HttpGet("api/services")]
-    public async Task<IActionResult> Services()
+    public async Task<IActionResult> Services([FromQuery] string? category = null)
     {
-        var services = await _dbContext.Services
+        var query = _dbContext.Services
             .Where(s => s.IsActive)
-            .OrderBy(s => s.Name)
+            .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(category))
+        {
+            var cat = category.Trim().ToLower();
+            query = query.Where(s => s.Category.ToLower() == cat);
+        }
+
+        var services = await query
+            .OrderBy(s => s.Category)
+            .ThenBy(s => s.Name)
             .ToListAsync();
 
         if (IsJsonRequest())
@@ -91,6 +101,7 @@ public class HomeController : Controller
             {
                 Id = s.Id,
                 Name = s.Name,
+                Category = s.Category,
                 Description = s.Description,
                 Price = s.Price,
                 FormattedPrice = FormattingHelpers.FormatPeso(s.Price),
@@ -100,6 +111,15 @@ public class HomeController : Controller
             return Ok(dtoList);
         }
 
+        var categories = await _dbContext.Services
+            .Where(s => s.IsActive)
+            .Select(s => s.Category)
+            .Distinct()
+            .OrderBy(c => c)
+            .ToListAsync();
+
+        ViewBag.Categories = categories;
+        ViewBag.SelectedCategory = category;
         return View(services);
     }
 

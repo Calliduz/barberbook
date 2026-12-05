@@ -22,7 +22,7 @@ public class InventoryService : IInventoryService
         _zone = zone ?? DateTimeZoneProviders.Tzdb["Asia/Manila"];
     }
 
-    public async Task<IReadOnlyList<ProductDto>> GetProductsAsync(string? search = null, string? category = null, bool includeInactive = false, CancellationToken ct = default)
+    public async Task<IReadOnlyList<ProductDto>> GetProductsAsync(string? search = null, string? category = null, bool includeInactive = false, int? branchId = null, CancellationToken ct = default)
     {
         var query = _dbContext.Products.AsNoTracking().AsQueryable();
 
@@ -43,57 +43,112 @@ public class InventoryService : IInventoryService
             query = query.Where(p => p.Category.ToLower() == cat);
         }
 
-        var list = await query
+        var products = await query
             .OrderBy(p => p.Category)
             .ThenBy(p => p.Name)
-            .Select(p => new
+            .ToListAsync(ct);
+
+        var productIds = products.Select(p => p.Id).ToList();
+        var movements = await _dbContext.StockMovements
+            .AsNoTracking()
+            .Include(sm => sm.Branch)
+            .Where(sm => productIds.Contains(sm.ProductId))
+            .Select(sm => new
             {
-                Product = p,
-                Stock = p.StockMovements.Sum(sm => (int?)sm.Quantity) ?? 0
+                sm.ProductId,
+                sm.BranchId,
+                BranchName = sm.Branch != null ? sm.Branch.Name : "Unassigned / Brand",
+                sm.Quantity
             })
             .ToListAsync(ct);
 
-        return list.Select(x => new ProductDto
+        var movementsByProduct = movements.GroupBy(m => m.ProductId).ToDictionary(g => g.Key, g => g.ToList());
+
+        return products.Select(p =>
         {
-            Id = x.Product.Id,
-            Sku = x.Product.Sku,
-            Name = x.Product.Name,
-            Category = x.Product.Category,
-            Unit = x.Product.Unit,
-            SellPrice = x.Product.SellPrice,
-            CostPrice = x.Product.CostPrice,
-            ReorderLevel = x.Product.ReorderLevel,
-            CurrentStock = x.Stock,
-            IsActive = x.Product.IsActive
+            var prodMovements = movementsByProduct.TryGetValue(p.Id, out var mList) ? mList : new();
+            var stock = branchId.HasValue
+                ? prodMovements.Where(m => m.BranchId == branchId.Value).Sum(m => m.Quantity)
+                : prodMovements.Sum(m => m.Quantity);
+
+            var branchStocks = prodMovements
+                .Where(m => m.BranchId.HasValue)
+                .GroupBy(m => new { m.BranchId, m.BranchName })
+                .Select(g => new BranchStockItemDto
+                {
+                    BranchId = g.Key.BranchId,
+                    BranchName = g.Key.BranchName,
+                    Stock = g.Sum(x => x.Quantity)
+                })
+                .OrderBy(bs => bs.BranchName)
+                .ToList();
+
+            return new ProductDto
+            {
+                Id = p.Id,
+                Sku = p.Sku,
+                Name = p.Name,
+                Category = p.Category,
+                Unit = p.Unit,
+                SellPrice = p.SellPrice,
+                CostPrice = p.CostPrice,
+                ReorderLevel = p.ReorderLevel,
+                CurrentStock = stock,
+                IsActive = p.IsActive,
+                BranchStocks = branchStocks
+            };
         }).ToList();
     }
 
-    public async Task<ProductDto?> GetProductByIdAsync(int id, CancellationToken ct = default)
+    public async Task<ProductDto?> GetProductByIdAsync(int id, int? branchId = null, CancellationToken ct = default)
     {
-        var item = await _dbContext.Products
+        var product = await _dbContext.Products
             .AsNoTracking()
-            .Where(p => p.Id == id)
-            .Select(p => new
-            {
-                Product = p,
-                Stock = p.StockMovements.Sum(sm => (int?)sm.Quantity) ?? 0
-            })
-            .FirstOrDefaultAsync(ct);
+            .FirstOrDefaultAsync(p => p.Id == id, ct);
 
-        if (item == null) return null;
+        if (product == null) return null;
+
+        var prodMovements = await _dbContext.StockMovements
+            .AsNoTracking()
+            .Include(sm => sm.Branch)
+            .Where(sm => sm.ProductId == id)
+            .Select(sm => new
+            {
+                sm.BranchId,
+                BranchName = sm.Branch != null ? sm.Branch.Name : "Unassigned / Brand",
+                sm.Quantity
+            })
+            .ToListAsync(ct);
+
+        var stock = branchId.HasValue
+            ? prodMovements.Where(m => m.BranchId == branchId.Value).Sum(m => m.Quantity)
+            : prodMovements.Sum(m => m.Quantity);
+
+        var branchStocks = prodMovements
+            .Where(m => m.BranchId.HasValue)
+            .GroupBy(m => new { m.BranchId, m.BranchName })
+            .Select(g => new BranchStockItemDto
+            {
+                BranchId = g.Key.BranchId,
+                BranchName = g.Key.BranchName,
+                Stock = g.Sum(x => x.Quantity)
+            })
+            .OrderBy(bs => bs.BranchName)
+            .ToList();
 
         return new ProductDto
         {
-            Id = item.Product.Id,
-            Sku = item.Product.Sku,
-            Name = item.Product.Name,
-            Category = item.Product.Category,
-            Unit = item.Product.Unit,
-            SellPrice = item.Product.SellPrice,
-            CostPrice = item.Product.CostPrice,
-            ReorderLevel = item.Product.ReorderLevel,
-            CurrentStock = item.Stock,
-            IsActive = item.Product.IsActive
+            Id = product.Id,
+            Sku = product.Sku,
+            Name = product.Name,
+            Category = product.Category,
+            Unit = product.Unit,
+            SellPrice = product.SellPrice,
+            CostPrice = product.CostPrice,
+            ReorderLevel = product.ReorderLevel,
+            CurrentStock = stock,
+            IsActive = product.IsActive,
+            BranchStocks = branchStocks
         };
     }
 
@@ -128,6 +183,7 @@ public class InventoryService : IInventoryService
             var initialMovement = new StockMovement
             {
                 ProductId = product.Id,
+                BranchId = request.BranchId,
                 Type = StockMovementType.Adjustment,
                 Quantity = request.InitialStock,
                 UnitAmount = product.CostPrice,
@@ -199,7 +255,7 @@ public class InventoryService : IInventoryService
     }
 
     public async Task<(bool Success, string? Error, StockMovementDto? Movement)> AdjustStockAsync(
-        int productId, int quantity, string reason, int? userId, CancellationToken ct = default)
+        int productId, int quantity, string reason, int? userId, int? branchId = null, CancellationToken ct = default)
     {
         if (quantity == 0)
         {
@@ -217,10 +273,13 @@ public class InventoryService : IInventoryService
             return (false, "Product not found.", null);
         }
 
-        // Calculate derived current stock
-        var currentStock = await _dbContext.StockMovements
-            .Where(sm => sm.ProductId == productId)
-            .SumAsync(sm => (int?)sm.Quantity, ct) ?? 0;
+        // Calculate derived current stock (branch-scoped when branchId is provided)
+        var stockQuery = _dbContext.StockMovements.Where(sm => sm.ProductId == productId);
+        if (branchId.HasValue)
+        {
+            stockQuery = stockQuery.Where(sm => sm.BranchId == branchId.Value);
+        }
+        var currentStock = await stockQuery.SumAsync(sm => (int?)sm.Quantity, ct) ?? 0;
 
         // INV-03: Stock cannot go negative
         if (currentStock + quantity < 0)
@@ -232,6 +291,7 @@ public class InventoryService : IInventoryService
         var movement = new StockMovement
         {
             ProductId = productId,
+            BranchId = branchId,
             Type = StockMovementType.Adjustment,
             Quantity = quantity,
             UnitAmount = product.CostPrice,
@@ -252,12 +312,23 @@ public class InventoryService : IInventoryService
                 .FirstOrDefaultAsync(ct);
         }
 
+        string? branchName = null;
+        if (branchId.HasValue)
+        {
+            branchName = await _dbContext.Branches
+                .Where(b => b.Id == branchId.Value)
+                .Select(b => b.Name)
+                .FirstOrDefaultAsync(ct);
+        }
+
         var zonedTime = now.InZone(_zone);
         var dto = new StockMovementDto
         {
             Id = movement.Id,
             ProductId = movement.ProductId,
             ProductName = product.Name,
+            BranchId = movement.BranchId,
+            BranchName = branchName,
             Type = movement.Type.ToString().ToLowerInvariant(),
             Quantity = movement.Quantity,
             UnitAmount = movement.UnitAmount,
@@ -269,13 +340,108 @@ public class InventoryService : IInventoryService
         return (true, null, dto);
     }
 
-    public async Task<IReadOnlyList<StockMovementDto>> GetProductMovementsAsync(int productId, CancellationToken ct = default)
+    public async Task<(bool Success, string? Error, string? ErrorCode)> TransferStockAsync(
+        TransferStockRequest request, int? userId, CancellationToken ct = default)
     {
-        var movements = await _dbContext.StockMovements
+        if (request.Quantity <= 0)
+        {
+            return (false, "Transfer quantity must be greater than zero.", "INVALID_QUANTITY");
+        }
+
+        if (request.FromBranchId <= 0 || request.ToBranchId <= 0 || request.FromBranchId == request.ToBranchId)
+        {
+            return (false, "Source and destination branches must be valid and distinct.", "INVALID_BRANCH");
+        }
+
+        var fromBranch = await _dbContext.Branches.FirstOrDefaultAsync(b => b.Id == request.FromBranchId, ct);
+        var toBranch = await _dbContext.Branches.FirstOrDefaultAsync(b => b.Id == request.ToBranchId, ct);
+        if (fromBranch == null || toBranch == null)
+        {
+            return (false, "Selected branch was not found.", "BRANCH_NOT_FOUND");
+        }
+
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(ct);
+        try
+        {
+            var product = await _dbContext.Products
+                .FromSqlInterpolated($"SELECT * FROM products WHERE id = {request.ProductId} FOR UPDATE")
+                .FirstOrDefaultAsync(ct);
+
+            if (product == null)
+            {
+                await transaction.RollbackAsync(ct);
+                return (false, "Product not found.", "PRODUCT_NOT_FOUND");
+            }
+
+            var sourceStock = await _dbContext.StockMovements
+                .Where(sm => sm.ProductId == request.ProductId && sm.BranchId == request.FromBranchId)
+                .SumAsync(sm => (int?)sm.Quantity, ct) ?? 0;
+
+            if (request.Quantity > sourceStock)
+            {
+                await transaction.RollbackAsync(ct);
+                return (false, $"Insufficient stock at {fromBranch.Name}. Available: {sourceStock}, requested: {request.Quantity}.", "INSUFFICIENT_STOCK");
+            }
+
+            var now = _clock.GetCurrentInstant();
+            var reasonText = string.IsNullOrWhiteSpace(request.Reason)
+                ? $"Stock transfer: {fromBranch.Name} -> {toBranch.Name}"
+                : request.Reason.Trim();
+
+            _dbContext.StockMovements.Add(new StockMovement
+            {
+                ProductId = request.ProductId,
+                BranchId = request.FromBranchId,
+                Type = StockMovementType.Transfer,
+                Quantity = -request.Quantity,
+                UnitAmount = product.CostPrice,
+                RefType = "transfer_out",
+                RefId = request.ToBranchId,
+                Reason = $"{reasonText} (Out to {toBranch.Name})",
+                CreatedById = userId,
+                CreatedAt = now
+            });
+
+            _dbContext.StockMovements.Add(new StockMovement
+            {
+                ProductId = request.ProductId,
+                BranchId = request.ToBranchId,
+                Type = StockMovementType.Transfer,
+                Quantity = request.Quantity,
+                UnitAmount = product.CostPrice,
+                RefType = "transfer_in",
+                RefId = request.FromBranchId,
+                Reason = $"{reasonText} (In from {fromBranch.Name})",
+                CreatedById = userId,
+                CreatedAt = now
+            });
+
+            await _dbContext.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return (true, null, null);
+        }
+        catch (Exception ex)
+        {
+            await transaction.RollbackAsync(ct);
+            return (false, $"Failed to transfer stock: {ex.Message}", "SERVER_ERROR");
+        }
+    }
+
+    public async Task<IReadOnlyList<StockMovementDto>> GetProductMovementsAsync(int productId, int? branchId = null, CancellationToken ct = default)
+    {
+        var query = _dbContext.StockMovements
             .AsNoTracking()
             .Include(sm => sm.CreatedBy)
             .Include(sm => sm.Product)
-            .Where(sm => sm.ProductId == productId)
+            .Include(sm => sm.Branch)
+            .Where(sm => sm.ProductId == productId);
+
+        if (branchId.HasValue)
+        {
+            query = query.Where(sm => sm.BranchId == branchId.Value);
+        }
+
+        var movements = await query
             .OrderByDescending(sm => sm.CreatedAt)
             .ToListAsync(ct);
 
@@ -287,6 +453,8 @@ public class InventoryService : IInventoryService
                 Id = sm.Id,
                 ProductId = sm.ProductId,
                 ProductName = sm.Product?.Name ?? string.Empty,
+                BranchId = sm.BranchId,
+                BranchName = sm.Branch?.Name,
                 Type = sm.Type.ToString().ToLowerInvariant(),
                 Quantity = sm.Quantity,
                 UnitAmount = sm.UnitAmount,
@@ -300,9 +468,17 @@ public class InventoryService : IInventoryService
     }
 
     public async Task<IReadOnlyList<EquipmentDto>> GetEquipmentAsync(
-        string? search = null, string? category = null, EquipmentStatus? status = null, EquipmentCondition? condition = null, CancellationToken ct = default)
+        string? search = null, string? category = null, EquipmentStatus? status = null, EquipmentCondition? condition = null, int? branchId = null, CancellationToken ct = default)
     {
-        var query = _dbContext.Equipment.AsNoTracking().AsQueryable();
+        var query = _dbContext.Equipment
+            .AsNoTracking()
+            .Include(e => e.Branch)
+            .AsQueryable();
+
+        if (branchId.HasValue)
+        {
+            query = query.Where(e => e.BranchId == branchId.Value);
+        }
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -339,7 +515,10 @@ public class InventoryService : IInventoryService
 
     public async Task<EquipmentDto?> GetEquipmentByIdAsync(int id, CancellationToken ct = default)
     {
-        var item = await _dbContext.Equipment.AsNoTracking().FirstOrDefaultAsync(e => e.Id == id, ct);
+        var item = await _dbContext.Equipment
+            .AsNoTracking()
+            .Include(e => e.Branch)
+            .FirstOrDefaultAsync(e => e.Id == id, ct);
         return item != null ? MapEquipmentDto(item) : null;
     }
 
@@ -365,18 +544,26 @@ public class InventoryService : IInventoryService
             Condition = request.Condition,
             Status = request.Status,
             InspectionIntervalDays = request.InspectionIntervalDays > 0 ? request.InspectionIntervalDays : 30,
+            BranchId = request.BranchId,
             Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim()
         };
 
         _dbContext.Equipment.Add(equipment);
         await _dbContext.SaveChangesAsync(ct);
 
+        if (equipment.BranchId.HasValue)
+        {
+            await _dbContext.Entry(equipment).Reference(e => e.Branch).LoadAsync(ct);
+        }
+
         return MapEquipmentDto(equipment);
     }
 
     public async Task<EquipmentDto?> UpdateEquipmentAsync(int id, UpdateEquipmentRequest request, CancellationToken ct = default)
     {
-        var equipment = await _dbContext.Equipment.FirstOrDefaultAsync(e => e.Id == id, ct);
+        var equipment = await _dbContext.Equipment
+            .Include(e => e.Branch)
+            .FirstOrDefaultAsync(e => e.Id == id, ct);
         if (equipment == null) return null;
 
         equipment.Name = request.Name.Trim();
@@ -388,9 +575,17 @@ public class InventoryService : IInventoryService
         equipment.Condition = request.Condition;
         equipment.Status = request.Status;
         equipment.InspectionIntervalDays = request.InspectionIntervalDays > 0 ? request.InspectionIntervalDays : 30;
+        if (request.BranchId.HasValue)
+        {
+            equipment.BranchId = request.BranchId;
+        }
         equipment.Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
 
         await _dbContext.SaveChangesAsync(ct);
+        if (equipment.BranchId.HasValue)
+        {
+            await _dbContext.Entry(equipment).Reference(e => e.Branch).LoadAsync(ct);
+        }
         return MapEquipmentDto(equipment);
     }
 
@@ -426,6 +621,8 @@ public class InventoryService : IInventoryService
             Condition = FormatEquipmentCondition(e.Condition),
             Status = FormatEquipmentStatus(e.Status),
             InspectionIntervalDays = e.InspectionIntervalDays,
+            BranchId = e.BranchId,
+            BranchName = e.Branch?.Name,
             Notes = e.Notes
         };
     }

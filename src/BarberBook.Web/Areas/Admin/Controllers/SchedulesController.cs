@@ -5,6 +5,7 @@ using BarberBook.Data.Enums;
 using BarberBook.Web.Common;
 using BarberBook.Web.Models.Admin;
 using BarberBook.Web.Models.Schedule;
+using BarberBook.Web.Services;
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -15,21 +16,24 @@ using NodaTime.Text;
 namespace BarberBook.Web.Areas.Admin.Controllers;
 
 [Area("Admin")]
-[Authorize(Roles = "Admin")]
+[Authorize(Roles = AppRoles.Management)]
 public class SchedulesController : Controller
 {
     private readonly BarberBookDbContext _dbContext;
+    private readonly IBranchScopeService _branchScopeService;
     private readonly IValidator<SetWorkingHoursRequest> _workingHoursValidator;
     private readonly IValidator<CreateDayOffRequest> _dayOffValidator;
     private readonly DateTimeZone _zone;
 
     public SchedulesController(
         BarberBookDbContext dbContext,
+        IBranchScopeService branchScopeService,
         IValidator<SetWorkingHoursRequest> workingHoursValidator,
         IValidator<CreateDayOffRequest> dayOffValidator,
         DateTimeZone? zone = null)
     {
         _dbContext = dbContext;
+        _branchScopeService = branchScopeService;
         _workingHoursValidator = workingHoursValidator;
         _dayOffValidator = dayOffValidator;
         _zone = zone ?? DateTimeZoneProviders.Tzdb["Asia/Manila"];
@@ -38,8 +42,17 @@ public class SchedulesController : Controller
     [HttpGet("admin/schedules")]
     public async Task<IActionResult> Index([FromQuery] int? barberId = null)
     {
-        var barbers = await _dbContext.Barbers
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User);
+
+        var barbersQuery = _dbContext.Barbers
             .Include(b => b.User)
+            .AsQueryable();
+        if (scopedBranchId.HasValue)
+        {
+            barbersQuery = barbersQuery.Where(b => b.BranchId == scopedBranchId.Value);
+        }
+
+        var barbers = await barbersQuery
             .OrderBy(b => b.DisplayName)
             .Select(b => new AdminBarberItemDto
             {
@@ -112,6 +125,10 @@ public class SchedulesController : Controller
         {
             return NotFound(new ApiErrorResponse("NOT_FOUND", $"Barber with ID {barberId} not found."));
         }
+        if (!await _branchScopeService.CanAccessBranchAsync(User, barber.BranchId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN", "Branch managers can only manage schedules for barbers in their assigned branch."));
+        }
 
         var hours = await _dbContext.WorkingHours
             .Where(w => w.BarberId == barberId)
@@ -144,6 +161,10 @@ public class SchedulesController : Controller
         if (barber == null)
         {
             return NotFound(new ApiErrorResponse("NOT_FOUND", $"Barber with ID {barberId} not found."));
+        }
+        if (!await _branchScopeService.CanAccessBranchAsync(User, barber.BranchId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN", "Branch managers can only manage schedules for barbers in their assigned branch."));
         }
 
         // Replace all existing working hours for this barber
@@ -178,11 +199,17 @@ public class SchedulesController : Controller
     public async Task<IActionResult> DeleteWorkingHourRange(int barberId, int id)
     {
         var range = await _dbContext.WorkingHours
+            .Include(w => w.Barber)
             .FirstOrDefaultAsync(w => w.Id == id && w.BarberId == barberId);
 
         if (range == null)
         {
             return NotFound(new ApiErrorResponse("NOT_FOUND", "Working hour range not found."));
+        }
+
+        if (!await _branchScopeService.CanAccessBranchAsync(User, range.Barber.BranchId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN", "Branch managers can only manage schedules for barbers in their assigned branch."));
         }
 
         _dbContext.WorkingHours.Remove(range);
@@ -198,6 +225,10 @@ public class SchedulesController : Controller
         if (barber == null)
         {
             return NotFound(new ApiErrorResponse("NOT_FOUND", $"Barber with ID {barberId} not found."));
+        }
+        if (!await _branchScopeService.CanAccessBranchAsync(User, barber.BranchId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN", "Branch managers can only manage schedules for barbers in their assigned branch."));
         }
 
         var daysOff = await _dbContext.DaysOff
@@ -229,6 +260,10 @@ public class SchedulesController : Controller
         if (barber == null)
         {
             return NotFound(new ApiErrorResponse("NOT_FOUND", $"Barber with ID {barberId} not found."));
+        }
+        if (!await _branchScopeService.CanAccessBranchAsync(User, barber.BranchId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN", "Branch managers can only manage schedules for barbers in their assigned branch."));
         }
 
         var startDate = LocalDatePattern.CreateWithInvariantCulture("yyyy-MM-dd").Parse(request.StartDate).Value;
@@ -311,11 +346,17 @@ public class SchedulesController : Controller
     public async Task<IActionResult> DeleteDayOff(int barberId, int id)
     {
         var dayOff = await _dbContext.DaysOff
+            .Include(d => d.Barber)
             .FirstOrDefaultAsync(d => d.Id == id && d.BarberId == barberId);
 
         if (dayOff == null)
         {
             return NotFound(new ApiErrorResponse("NOT_FOUND", "Day off record not found."));
+        }
+
+        if (!await _branchScopeService.CanAccessBranchAsync(User, dayOff.Barber.BranchId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN", "Branch managers can only manage schedules for barbers in their assigned branch."));
         }
 
         _dbContext.DaysOff.Remove(dayOff);

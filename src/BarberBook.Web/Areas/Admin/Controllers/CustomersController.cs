@@ -12,7 +12,7 @@ using NodaTime;
 namespace BarberBook.Web.Areas.Admin.Controllers;
 
 [Area("Admin")]
-[Authorize(Roles = "Admin")]
+[Authorize(Roles = AppRoles.Management)]
 public class CustomersController : Controller
 {
     private readonly BarberBookDbContext _dbContext;

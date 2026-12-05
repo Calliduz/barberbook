@@ -1,9 +1,22 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using BarberBook.Data.Enums;
+using BarberBook.Web.Models.Admin;
 using NodaTime;
 
 namespace BarberBook.Web.Models.Inventory;
+
+public class BranchStockItemDto
+{
+    [JsonPropertyName("branch_id")]
+    public int? BranchId { get; set; }
+
+    [JsonPropertyName("branch_name")]
+    public string BranchName { get; set; } = string.Empty;
+
+    [JsonPropertyName("stock")]
+    public int Stock { get; set; }
+}
 
 public class ProductDto
 {
@@ -45,6 +58,9 @@ public class ProductDto
 
     [JsonPropertyName("is_active")]
     public bool IsActive { get; set; }
+
+    [JsonPropertyName("branch_stocks")]
+    public List<BranchStockItemDto> BranchStocks { get; set; } = new();
 }
 
 public class CreateProductRequest
@@ -83,6 +99,9 @@ public class CreateProductRequest
 
     [JsonPropertyName("initial_stock")]
     public int InitialStock { get; set; } = 0;
+
+    [JsonPropertyName("branch_id")]
+    public int? BranchId { get; set; }
 }
 
 public class UpdateProductRequest
@@ -125,6 +144,32 @@ public class AdjustStockRequest
     [MaxLength(500)]
     [JsonPropertyName("reason")]
     public string Reason { get; set; } = string.Empty;
+
+    [JsonPropertyName("branch_id")]
+    public int? BranchId { get; set; }
+}
+
+public class TransferStockRequest
+{
+    [Required]
+    [JsonPropertyName("product_id")]
+    public int ProductId { get; set; }
+
+    [Required]
+    [JsonPropertyName("from_branch_id")]
+    public int FromBranchId { get; set; }
+
+    [Required]
+    [JsonPropertyName("to_branch_id")]
+    public int ToBranchId { get; set; }
+
+    [Range(1, 100000)]
+    [JsonPropertyName("quantity")]
+    public int Quantity { get; set; }
+
+    [MaxLength(500)]
+    [JsonPropertyName("reason")]
+    public string? Reason { get; set; }
 }
 
 public class StockMovementDto
@@ -137,6 +182,12 @@ public class StockMovementDto
 
     [JsonPropertyName("product_name")]
     public string ProductName { get; set; } = string.Empty;
+
+    [JsonPropertyName("branch_id")]
+    public int? BranchId { get; set; }
+
+    [JsonPropertyName("branch_name")]
+    public string? BranchName { get; set; }
 
     [JsonPropertyName("type")]
     public string Type { get; set; } = string.Empty;
@@ -203,6 +254,12 @@ public class EquipmentDto
 
     [JsonPropertyName("inspection_interval_days")]
     public int InspectionIntervalDays { get; set; } = 30;
+
+    [JsonPropertyName("branch_id")]
+    public int? BranchId { get; set; }
+
+    [JsonPropertyName("branch_name")]
+    public string? BranchName { get; set; }
 
     [JsonPropertyName("notes")]
     public string? Notes { get; set; }
@@ -274,6 +331,9 @@ public class CreateEquipmentRequest
     [JsonPropertyName("inspection_interval_days")]
     public int InspectionIntervalDays { get; set; } = 30;
 
+    [JsonPropertyName("branch_id")]
+    public int? BranchId { get; set; }
+
     [MaxLength(1000)]
     [JsonPropertyName("notes")]
     public string? Notes { get; set; }
@@ -316,6 +376,9 @@ public class UpdateEquipmentRequest
     [JsonPropertyName("inspection_interval_days")]
     public int InspectionIntervalDays { get; set; } = 30;
 
+    [JsonPropertyName("branch_id")]
+    public int? BranchId { get; set; }
+
     [MaxLength(1000)]
     [JsonPropertyName("notes")]
     public string? Notes { get; set; }
@@ -333,5 +396,8 @@ public class AdminInventoryViewModel
     public List<string> EquipmentCategories { get; set; } = new();
     public List<BarberEquipmentSelectionItem> Barbers { get; set; } = new();
     public EquipmentMonitoringResponse Monitoring { get; set; } = new();
+    public List<BranchOptionDto> Branches { get; set; } = new();
+    public int? SelectedBranchId { get; set; }
+    public bool IsBranchLocked { get; set; }
 }
 

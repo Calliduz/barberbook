@@ -2,20 +2,46 @@
 @{
     ViewData["Title"] = "Sales & Transaction Reports";
     string[] monthNames = new[] { "", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" };
+    var branchQuery = Model.SelectedBranchId.HasValue ? $"&branchId={Model.SelectedBranchId.Value}" : "";
+    var selectedBranchName = Model.Branches.FirstOrDefault(b => b.Id == Model.SelectedBranchId)?.Name ?? "All Branches";
 }
 
 <div class="space-y-6">
     <!-- Header -->
-    <div class="sm:flex sm:items-center sm:justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
+    <div class="sm:flex sm:items-center sm:justify-between pb-4 border-b border-slate-200 dark:border-slate-800 gap-4">
         <div>
-            <h1 class="text-3xl font-serif font-black text-slate-900 dark:text-white tracking-tight">Sales & Transaction Reports</h1>
-            <p class="mt-1 text-sm text-slate-600 dark:text-slate-400 font-sans">Automated financial journals generated strictly from completed customer appointments and counter sales.</p>
+            <h1 class="text-3xl font-serif font-black text-slate-900 dark:text-white tracking-tight">Reports &amp; Analytics</h1>
+            <p class="mt-1 text-sm text-slate-600 dark:text-slate-400 font-sans">Sales journals, end-of-day cash manifest, inventory movements, equipment status, and branch comparisons.</p>
         </div>
-        <div class="mt-4 sm:mt-0 flex flex-wrap gap-2">
-            <a href="/admin/reports/export?tab=@Model.ActiveTab&date=@Model.SelectedDateString&year=@Model.SelectedYear&month=@Model.SelectedMonth" 
+        <div class="mt-4 sm:mt-0 flex flex-wrap items-center gap-2">
+            @if (!Model.IsBranchLocked && Model.ActiveTab != "branches")
+            {
+                <form method="get" action="/admin/reports" class="inline-flex items-center">
+                    <input type="hidden" name="tab" value="@Model.ActiveTab" />
+                    <input type="hidden" name="date" value="@Model.SelectedDateString" />
+                    <input type="hidden" name="year" value="@Model.SelectedYear" />
+                    <input type="hidden" name="month" value="@Model.SelectedMonth" />
+                    @if (Model.SelectedBarberId > 0) { <input type="hidden" name="barberId" value="@Model.SelectedBarberId" /> }
+                    @if (Model.SelectedCustomerId > 0) { <input type="hidden" name="customerId" value="@Model.SelectedCustomerId" /> }
+                    <select name="branchId" onchange="this.form.submit()" aria-label="Filter report branch"
+                            class="h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs font-bold text-slate-800 dark:text-slate-100 shadow-sm">
+                        <option value="">All Branches</option>
+                        @foreach (var b in Model.Branches)
+                        {
+                            <option value="@b.Id" selected="@(Model.SelectedBranchId == b.Id)">@b.Name</option>
+                        }
+                    </select>
+                </form>
+            }
+            else if (Model.IsBranchLocked && Model.SelectedBranchId.HasValue)
+            {
+                <span class="h-[38px] px-3 rounded-xl text-xs font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 inline-flex items-center">@selectedBranchName</span>
+            }
+
+            <a href="/admin/reports/export?tab=@Model.ActiveTab&date=@Model.SelectedDateString&year=@Model.SelectedYear&month=@Model.SelectedMonth&startDate=@Model.StartDateString&endDate=@Model.EndDateString&movementType=@Model.MovementType@(branchQuery)" 
                class="h-[38px] px-4 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-sm flex items-center gap-1.5 transition active:scale-95 whitespace-nowrap">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg>
-                <span>Export to CSV / Excel</span>
+                <span>Export CSV</span>
             </a>
             <button type="button" onclick="window.print()" class="h-[38px] px-4 rounded-xl text-xs font-bold bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 shadow-sm flex items-center gap-1.5 transition active:scale-95 whitespace-nowrap">
                 <svg class="w-4 h-4 text-slate-500 dark:text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6.72 13.829c-.24-1.076-.673-2.684-.673-4.008 0-3.26 2.37-5.821 5.953-5.821 3.582 0 5.953 2.561 5.953 5.821 0 1.324-.433 2.932-.673 4.008m-10.56 0h11.12m-11.12 0A2.25 2.25 0 004.5 16.079v3.171A2.25 2.25 0 006.75 21.5h10.5a2.25 2.25 0 002.25-2.25v-3.171a2.25 2.25 0 00-1.68-2.25" /></svg>
@@ -24,27 +50,50 @@
         </div>
     </div>
 
-    <!-- Navigation Tabs -->
-    <div class="flex border-b border-slate-200 dark:border-slate-800 gap-2 sm:gap-4 overflow-x-auto">
-        <a href="/admin/reports?tab=daily&date=@Model.SelectedDateString"
-           class="py-3 px-4 border-b-2 text-sm font-bold whitespace-nowrap transition flex items-center gap-2 @(Model.ActiveTab == "daily" ? "border-amber-600 text-amber-700 dark:text-amber-400 bg-amber-50/50 dark:bg-amber-950/20" : "border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white")">
-            <svg class="w-4 h-4 text-slate-500 dark:text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.253 3v12a2.25 2.25 0 002.25 2.25h13.5A2.25 2.25 0 0021 18V7.5A2.25 2.25 0 0018.75 5.25H5.25A2.25 2.25 0 003 7.5v12" /></svg>
+    @if (TempData["SuccessMessage"] != null)
+    {
+        <div class="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-300 text-xs font-semibold flex items-center justify-between">
+            <span>@TempData["SuccessMessage"]</span>
+            <button type="button" onclick="this.parentElement.remove()" class="font-bold">&times;</button>
+        </div>
+    }
+
+    <!-- Navigation Tabs (Single-row scrollable) -->
+    <div role="tablist" aria-label="Report categories" class="flex border-b border-slate-200 dark:border-slate-800 gap-1 sm:gap-2 overflow-x-auto whitespace-nowrap">
+        <a role="tab" aria-selected="@(Model.ActiveTab == "daily" ? "true" : "false")" href="/admin/reports?tab=daily&date=@Model.SelectedDateString@(branchQuery)"
+           class="py-3 px-3.5 border-b-2 text-xs sm:text-sm font-bold whitespace-nowrap transition flex items-center gap-1.5 @(Model.ActiveTab == "daily" ? "border-amber-600 text-amber-700 dark:text-amber-400 bg-amber-50/50 dark:bg-amber-950/20" : "border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white")">
             <span>Daily Sales</span>
         </a>
-        <a href="/admin/reports?tab=monthly&year=@Model.SelectedYear&month=@Model.SelectedMonth"
-           class="py-3 px-4 border-b-2 text-sm font-bold whitespace-nowrap transition flex items-center gap-2 @(Model.ActiveTab == "monthly" ? "border-amber-600 text-amber-700 dark:text-amber-400 bg-amber-50/50 dark:bg-amber-950/20" : "border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white")">
-            <svg class="w-4 h-4 text-slate-500 dark:text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" /></svg>
+        <a role="tab" aria-selected="@(Model.ActiveTab == "monthly" ? "true" : "false")" href="/admin/reports?tab=monthly&year=@Model.SelectedYear&month=@Model.SelectedMonth@(branchQuery)"
+           class="py-3 px-3.5 border-b-2 text-xs sm:text-sm font-bold whitespace-nowrap transition flex items-center gap-1.5 @(Model.ActiveTab == "monthly" ? "border-amber-600 text-amber-700 dark:text-amber-400 bg-amber-50/50 dark:bg-amber-950/20" : "border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white")">
             <span>Monthly Sales</span>
         </a>
-        <a href="/admin/reports?tab=customers&customerId=@Model.SelectedCustomerId"
-           class="py-3 px-4 border-b-2 text-sm font-bold whitespace-nowrap transition flex items-center gap-2 @(Model.ActiveTab == "customers" ? "border-amber-600 text-amber-700 dark:text-amber-400 bg-amber-50/50 dark:bg-amber-950/20" : "border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white")">
-            <svg class="w-4 h-4 text-slate-500 dark:text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" /></svg>
-            <span>Customer Transactions</span>
+        <a role="tab" aria-selected="@(Model.ActiveTab == "manifest" ? "true" : "false")" href="/admin/reports?tab=manifest&date=@Model.SelectedDateString@(branchQuery)"
+           class="py-3 px-3.5 border-b-2 text-xs sm:text-sm font-bold whitespace-nowrap transition flex items-center gap-1.5 @(Model.ActiveTab == "manifest" ? "border-amber-600 text-amber-700 dark:text-amber-400 bg-amber-50/50 dark:bg-amber-950/20" : "border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white")">
+            <span>EOD Manifest</span>
         </a>
-        <a href="/admin/reports?tab=barbers&barberId=@Model.SelectedBarberId"
-           class="py-3 px-4 border-b-2 text-sm font-bold whitespace-nowrap transition flex items-center gap-2 @(Model.ActiveTab == "barbers" ? "border-amber-600 text-amber-700 dark:text-amber-400 bg-amber-50/50 dark:bg-amber-950/20" : "border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white")">
-            <svg class="w-4 h-4 text-slate-500 dark:text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.042 21.672L13.684 16.6m0 0l-2.51 2.225.569-9.47 5.227 7.917-3.286-.672zm-7.518-.267A8.25 8.25 0 1120.25 10.5M8.288 14.212A5.25 5.25 0 1117.25 10.5" /></svg>
-            <span>Barber Transactions</span>
+        <a role="tab" aria-selected="@(Model.ActiveTab == "inventory" ? "true" : "false")" href="/admin/reports?tab=inventory@(branchQuery)"
+           class="py-3 px-3.5 border-b-2 text-xs sm:text-sm font-bold whitespace-nowrap transition flex items-center gap-1.5 @(Model.ActiveTab == "inventory" ? "border-amber-600 text-amber-700 dark:text-amber-400 bg-amber-50/50 dark:bg-amber-950/20" : "border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white")">
+            <span>Inventory &amp; Stock</span>
+        </a>
+        <a role="tab" aria-selected="@(Model.ActiveTab == "equipment" ? "true" : "false")" href="/admin/reports?tab=equipment@(branchQuery)"
+           class="py-3 px-3.5 border-b-2 text-xs sm:text-sm font-bold whitespace-nowrap transition flex items-center gap-1.5 @(Model.ActiveTab == "equipment" ? "border-amber-600 text-amber-700 dark:text-amber-400 bg-amber-50/50 dark:bg-amber-950/20" : "border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white")">
+            <span>Equipment &amp; Maint.</span>
+        </a>
+        @if (Model.CanViewBranchComparison)
+        {
+            <a role="tab" aria-selected="@(Model.ActiveTab == "branches" ? "true" : "false")" href="/admin/reports?tab=branches"
+               class="py-3 px-3.5 border-b-2 text-xs sm:text-sm font-bold whitespace-nowrap transition flex items-center gap-1.5 @(Model.ActiveTab == "branches" ? "border-amber-600 text-amber-700 dark:text-amber-400 bg-amber-50/50 dark:bg-amber-950/20" : "border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white")">
+                <span>Branch Comparison</span>
+            </a>
+        }
+        <a role="tab" aria-selected="@(Model.ActiveTab == "customers" ? "true" : "false")" href="/admin/reports?tab=customers&customerId=@Model.SelectedCustomerId@(branchQuery)"
+           class="py-3 px-3.5 border-b-2 text-xs sm:text-sm font-bold whitespace-nowrap transition flex items-center gap-1.5 @(Model.ActiveTab == "customers" ? "border-amber-600 text-amber-700 dark:text-amber-400 bg-amber-50/50 dark:bg-amber-950/20" : "border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white")">
+            <span>Customers</span>
+        </a>
+        <a role="tab" aria-selected="@(Model.ActiveTab == "barbers" ? "true" : "false")" href="/admin/reports?tab=barbers&barberId=@Model.SelectedBarberId@(branchQuery)"
+           class="py-3 px-3.5 border-b-2 text-xs sm:text-sm font-bold whitespace-nowrap transition flex items-center gap-1.5 @(Model.ActiveTab == "barbers" ? "border-amber-600 text-amber-700 dark:text-amber-400 bg-amber-50/50 dark:bg-amber-950/20" : "border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white")">
+            <span>Barbers</span>
         </a>
     </div>
 
@@ -56,6 +105,7 @@
             <div class="bg-white/95 dark:bg-slate-900 rounded-2xl border border-amber-900/10 dark:border-slate-800 shadow-sm p-3.5 sm:p-4 flex flex-wrap items-center gap-4">
                 <form id="dailyDateForm" method="get" action="/admin/reports" class="flex flex-wrap items-center gap-2.5">
                     <input type="hidden" name="tab" value="daily" />
+                    @if (Model.SelectedBranchId.HasValue) { <input type="hidden" name="branchId" value="@Model.SelectedBranchId.Value" /> }
                     <label for="date" class="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">Select Date:</label>
                     <input type="date" id="date" name="date" value="@Model.SelectedDateString" onchange="this.form.submit()"
                            class="filter-control h-[38px] text-xs font-bold text-slate-900 dark:text-white dark:bg-slate-800 dark:border-slate-700" />
@@ -336,6 +386,7 @@
             <article class="bg-white/95 dark:bg-slate-900 rounded-2xl border border-amber-900/10 dark:border-slate-800 shadow-sm p-4 sm:p-5 flex flex-col sm:flex-row justify-between items-center gap-4">
                 <form method="get" action="/admin/reports" class="flex items-center gap-3 w-full sm:w-auto">
                     <input type="hidden" name="tab" value="monthly" />
+                    @if (Model.SelectedBranchId.HasValue) { <input type="hidden" name="branchId" value="@Model.SelectedBranchId.Value" /> }
                     <label class="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">Select Month & Year:</label>
                     <select name="month" onchange="this.form.submit()" class="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-bold text-slate-900 dark:text-white shadow-sm">
                         @for (int m = 1; m <= 12; m++)
@@ -763,10 +814,491 @@
             </article>
         </div>
     }
+    else if (Model.ActiveTab == "manifest")
+    {
+        var mf = Model.Manifest;
+        var cash = mf.CashReconciliation;
+        <div class="space-y-6">
+            <div class="bg-white/95 dark:bg-slate-900 rounded-2xl border border-amber-900/10 dark:border-slate-800 shadow-sm p-4 flex flex-wrap items-center justify-between gap-4">
+                <form method="get" action="/admin/reports" class="flex flex-wrap items-center gap-2.5">
+                    <input type="hidden" name="tab" value="manifest" />
+                    @if (Model.SelectedBranchId.HasValue) { <input type="hidden" name="branchId" value="@Model.SelectedBranchId.Value" /> }
+                    <label for="manifestDate" class="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">Manifest Date:</label>
+                    <input type="date" id="manifestDate" name="date" value="@Model.SelectedDateString" onchange="this.form.submit()" class="filter-control h-[38px] text-xs font-bold text-slate-900 dark:text-white dark:bg-slate-800 dark:border-slate-700" />
+                </form>
+                <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    Scope: <span class="font-bold text-slate-900 dark:text-white">@mf.BranchName</span> · @mf.DateFormatted
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <article class="kpi-accent-card bg-white/95 dark:bg-slate-900 rounded-2xl border border-amber-900/10 dark:border-slate-800 p-5">
+                    <span class="text-xs uppercase font-bold text-slate-500 dark:text-slate-400 block">Services Settled</span>
+                    <h3 class="text-2xl font-black text-slate-900 dark:text-white mt-1 tabular-nums">@mf.FormattedServiceRevenue</h3>
+                    <p class="text-xs text-slate-500 mt-1">@mf.CompletedServicesCount appointment(s)</p>
+                </article>
+                <article class="kpi-accent-card bg-white/95 dark:bg-slate-900 rounded-2xl border border-amber-900/10 dark:border-slate-800 p-5">
+                    <span class="text-xs uppercase font-bold text-slate-500 dark:text-slate-400 block">Product Sales (Net)</span>
+                    <h3 class="text-2xl font-black text-amber-700 dark:text-amber-400 mt-1 tabular-nums">@mf.FormattedProductRevenue</h3>
+                    <p class="text-xs text-slate-500 mt-1">@mf.ProductSalesCount order(s) · Disc: @mf.FormattedTotalDiscounts</p>
+                </article>
+                <article class="kpi-accent-card bg-white/95 dark:bg-slate-900 rounded-2xl border border-amber-900/10 dark:border-slate-800 p-5">
+                    <span class="text-xs uppercase font-bold text-slate-500 dark:text-slate-400 block">Grand Total</span>
+                    <h3 class="text-2xl font-black text-emerald-700 dark:text-emerald-400 mt-1 tabular-nums">@mf.FormattedGrandTotal</h3>
+                    <p class="text-xs text-slate-500 mt-1">All payment methods combined</p>
+                </article>
+                <article class="kpi-accent-card bg-white/95 dark:bg-slate-900 rounded-2xl border border-amber-900/10 dark:border-slate-800 p-5">
+                    <span class="text-xs uppercase font-bold text-slate-500 dark:text-slate-400 block">Voided Sales</span>
+                    <h3 class="text-2xl font-black text-rose-600 dark:text-rose-400 mt-1 tabular-nums">@mf.FormattedVoidedSalesAmount</h3>
+                    <p class="text-xs text-slate-500 mt-1">@mf.VoidedSalesCount voided transaction(s)</p>
+                </article>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <!-- Cash Drawer Reconciliation -->
+                <article class="lg:col-span-5 bg-white/95 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-4">
+                    <div>
+                        <h3 class="text-lg font-serif font-black text-slate-900 dark:text-white">Cash Drawer Reconciliation</h3>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">Verify physical cash on hand against cash transactions.</p>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs">
+                        <div>
+                            <span class="text-slate-400 block uppercase text-[10px] font-bold">Expected Cash</span>
+                            <span class="font-bold text-slate-900 dark:text-white text-sm tabular-nums">@cash.FormattedExpectedCash</span>
+                        </div>
+                        <div>
+                            <span class="text-slate-400 block uppercase text-[10px] font-bold">Counted</span>
+                            <span class="font-bold text-amber-700 dark:text-amber-400 text-sm tabular-nums">@(cash.IsRecorded ? cash.FormattedActualCashCounted : "—")</span>
+                        </div>
+                        <div>
+                            <span class="text-slate-400 block uppercase text-[10px] font-bold">Variance</span>
+                            <span class="font-bold text-sm tabular-nums @(cash.IsRecorded ? (cash.Variance == 0 ? "text-emerald-600" : "text-rose-600") : "text-slate-400")">
+                                @(cash.IsRecorded ? cash.FormattedVariance : "—")
+                            </span>
+                        </div>
+                    </div>
+
+                    <form method="post" action="/admin/reports/manifest/cash-count" class="space-y-3">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="Date" value="@Model.SelectedDateString" />
+                        @if (Model.SelectedBranchId.HasValue) { <input type="hidden" name="BranchId" value="@Model.SelectedBranchId.Value" /> }
+                        <div>
+                            <label class="block text-xs font-bold uppercase text-slate-700 dark:text-slate-300 mb-1">Actual Cash Counted (₱) *</label>
+                            <input type="number" step="0.01" min="0" name="ActualCashCounted" required value="@(cash.IsRecorded ? cash.ActualCashCounted.ToString("0.00") : cash.ExpectedCash.ToString("0.00"))"
+                                   class="modal-input w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-bold" />
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold uppercase text-slate-700 dark:text-slate-300 mb-1">Drawer Notes</label>
+                            <input type="text" name="Notes" value="@cash.Notes" placeholder="e.g. Verified shift close drawer"
+                                   class="modal-input w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm" />
+                        </div>
+                        <button type="submit" class="w-full py-2.5 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 transition">
+                            @(cash.IsRecorded ? "Update Cash Reconciliation" : "Record Cash Count")
+                        </button>
+                    </form>
+                    @if (cash.IsRecorded)
+                    {
+                        <p class="text-[11px] text-slate-400">Last reconciled by @(cash.RecordedByName ?? "Management") on @cash.RecordedAtFormatted</p>
+                    }
+                </article>
+
+                <!-- Payment Method & Per-Staff Breakdown -->
+                <div class="lg:col-span-7 space-y-6">
+                    <article class="bg-white/95 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6">
+                        <h3 class="text-base font-serif font-bold text-slate-900 dark:text-white mb-3">Payment Method Breakdown</h3>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left text-xs">
+                                <thead class="text-slate-400 uppercase font-bold border-b border-slate-100 dark:border-slate-800">
+                                    <tr>
+                                        <th class="py-2">Method</th>
+                                        <th class="py-2 text-center">Count</th>
+                                        <th class="py-2 text-right">Services</th>
+                                        <th class="py-2 text-right">Products</th>
+                                        <th class="py-2 text-right">Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+                                    @foreach (var pm in mf.PaymentBreakdown)
+                                    {
+                                        <tr>
+                                            <td class="py-2.5 font-bold text-slate-900 dark:text-white">@pm.Method</td>
+                                            <td class="py-2.5 text-center">@pm.TransactionCount</td>
+                                            <td class="py-2.5 text-right tabular-nums">₱@pm.ServiceAmount.ToString("N2")</td>
+                                            <td class="py-2.5 text-right tabular-nums">₱@pm.ProductAmount.ToString("N2")</td>
+                                            <td class="py-2.5 text-right font-bold text-amber-700 dark:text-amber-400 tabular-nums">@pm.FormattedTotalAmount</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </article>
+
+                    <article class="bg-white/95 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6">
+                        <h3 class="text-base font-serif font-bold text-slate-900 dark:text-white mb-3">Per-Staff Revenue Totals</h3>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left text-xs">
+                                <thead class="text-slate-400 uppercase font-bold border-b border-slate-100 dark:border-slate-800">
+                                    <tr>
+                                        <th class="py-2">Staff Member</th>
+                                        <th class="py-2">Role</th>
+                                        <th class="py-2 text-center">Items</th>
+                                        <th class="py-2 text-right">Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+                                    @foreach (var st in mf.StaffTotals)
+                                    {
+                                        <tr>
+                                            <td class="py-2.5 font-bold text-slate-900 dark:text-white">@st.StaffName</td>
+                                            <td class="py-2.5 text-slate-500">@st.RoleLabel</td>
+                                            <td class="py-2.5 text-center">@st.TransactionCount</td>
+                                            <td class="py-2.5 text-right font-bold tabular-nums">@st.FormattedTotalAmount</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </article>
+                </div>
+            </div>
+
+            @if (mf.VoidedSales.Any())
+            {
+                <article class="bg-rose-50/40 dark:bg-rose-950/10 rounded-2xl border border-rose-200 dark:border-rose-900/40 p-6">
+                    <h3 class="text-base font-serif font-bold text-rose-800 dark:text-rose-300 mb-3">Voided Transactions (@mf.VoidedSales.Count)</h3>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-xs">
+                            <thead class="text-rose-500 uppercase font-bold border-b border-rose-200 dark:border-rose-900/40">
+                                <tr>
+                                    <th class="py-2">Ref</th>
+                                    <th class="py-2">Time</th>
+                                    <th class="py-2">Branch</th>
+                                    <th class="py-2">Reason</th>
+                                    <th class="py-2 text-right">Amount</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-rose-100 dark:divide-rose-900/30">
+                                @foreach (var v in mf.VoidedSales)
+                                {
+                                    <tr>
+                                        <td class="py-2 font-mono font-bold">@v.ReferenceCode</td>
+                                        <td class="py-2">@v.Time</td>
+                                        <td class="py-2">@v.BranchName</td>
+                                        <td class="py-2">@(v.VoidReason ?? "No reason")</td>
+                                        <td class="py-2 text-right font-bold line-through">@v.FormattedAmount</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </article>
+            }
+        </div>
+    }
+    else if (Model.ActiveTab == "inventory")
+    {
+        var inv = Model.InventoryReport;
+        <div class="space-y-6">
+            <div class="bg-white/95 dark:bg-slate-900 rounded-2xl border border-amber-900/10 dark:border-slate-800 shadow-sm p-4 flex flex-wrap items-center gap-3">
+                <form method="get" action="/admin/reports" class="flex flex-wrap items-center gap-2.5">
+                    <input type="hidden" name="tab" value="inventory" />
+                    @if (Model.SelectedBranchId.HasValue) { <input type="hidden" name="branchId" value="@Model.SelectedBranchId.Value" /> }
+                    <label class="text-xs font-bold uppercase text-slate-600 dark:text-slate-300">Movement Type:</label>
+                    <select name="movementType" onchange="this.form.submit()" class="filter-control h-[38px] text-xs font-bold dark:bg-slate-800 dark:border-slate-700">
+                        <option value="">All Movements</option>
+                        <option value="Purchase" selected="@(Model.MovementType == "Purchase")">Purchase</option>
+                        <option value="Sale" selected="@(Model.MovementType == "Sale")">Sale</option>
+                        <option value="Adjustment" selected="@(Model.MovementType == "Adjustment")">Adjustment</option>
+                        <option value="Transfer" selected="@(Model.MovementType == "Transfer")">Transfer</option>
+                    </select>
+                    <input type="date" name="startDate" value="@Model.StartDateString" class="filter-control h-[38px] text-xs dark:bg-slate-800 dark:border-slate-700" />
+                    <input type="date" name="endDate" value="@Model.EndDateString" class="filter-control h-[38px] text-xs dark:bg-slate-800 dark:border-slate-700" />
+                    <button type="submit" class="h-[38px] px-4 rounded-xl text-xs font-bold bg-slate-900 text-white">Filter</button>
+                </form>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                <article class="kpi-accent-card bg-white/95 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
+                    <span class="text-xs uppercase font-bold text-slate-500 block">Active SKUs (@inv.BranchName)</span>
+                    <h3 class="text-2xl font-black text-slate-900 dark:text-white mt-1">@inv.TotalActiveProducts</h3>
+                </article>
+                <article class="kpi-accent-card bg-white/95 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
+                    <span class="text-xs uppercase font-bold text-slate-500 block">Low Stock SKUs</span>
+                    <h3 class="text-2xl font-black @(inv.LowStockCount > 0 ? "text-rose-600" : "text-emerald-600") mt-1">@inv.LowStockCount</h3>
+                </article>
+                <article class="kpi-accent-card bg-white/95 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
+                    <span class="text-xs uppercase font-bold text-slate-500 block">Cost Valuation</span>
+                    <h3 class="text-2xl font-black text-slate-900 dark:text-white mt-1 tabular-nums">@inv.FormattedTotalCostValuation</h3>
+                </article>
+                <article class="kpi-accent-card bg-white/95 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
+                    <span class="text-xs uppercase font-bold text-slate-500 block">Retail Valuation</span>
+                    <h3 class="text-2xl font-black text-amber-700 dark:text-amber-400 mt-1 tabular-nums">@inv.FormattedTotalRetailValuation</h3>
+                </article>
+            </div>
+
+            <article class="bg-white/95 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-100 dark:border-slate-800">
+                    <h3 class="text-base font-serif font-bold text-slate-900 dark:text-white">Stock Levels &amp; Low-Stock Alerts</h3>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs">
+                        <thead class="bg-slate-50 dark:bg-slate-800/60 uppercase font-bold text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                            <tr>
+                                <th class="py-3 px-4">SKU</th>
+                                <th class="py-3 px-4">Product</th>
+                                <th class="py-3 px-4">Category</th>
+                                <th class="py-3 px-4 text-center">On Hand</th>
+                                <th class="py-3 px-4 text-center">Reorder</th>
+                                <th class="py-3 px-4 text-right">Cost Val.</th>
+                                <th class="py-3 px-4 text-right">Retail Val.</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+                            @foreach (var item in inv.StockSummary)
+                            {
+                                <tr class="@(item.IsLowStock ? "bg-rose-50/40 dark:bg-rose-950/20" : "")">
+                                    <td class="py-2.5 px-4 font-mono font-bold">@item.Sku</td>
+                                    <td class="py-2.5 px-4 font-bold text-slate-900 dark:text-white">@item.Name</td>
+                                    <td class="py-2.5 px-4">@item.Category</td>
+                                    <td class="py-2.5 px-4 text-center font-bold @(item.IsLowStock ? "text-rose-600" : "")">@item.CurrentStock @item.Unit</td>
+                                    <td class="py-2.5 px-4 text-center">@item.ReorderLevel</td>
+                                    <td class="py-2.5 px-4 text-right tabular-nums">@item.FormattedCostValue</td>
+                                    <td class="py-2.5 px-4 text-right font-bold tabular-nums">@item.FormattedRetailValue</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </article>
+
+            <article class="bg-white/95 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-100 dark:border-slate-800">
+                    <h3 class="text-base font-serif font-bold text-slate-900 dark:text-white">Stock Movement &amp; Transfer Ledger</h3>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs">
+                        <thead class="bg-slate-50 dark:bg-slate-800/60 uppercase font-bold text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                            <tr>
+                                <th class="py-3 px-4">Date &amp; Time</th>
+                                <th class="py-3 px-4">Branch</th>
+                                <th class="py-3 px-4">Product</th>
+                                <th class="py-3 px-4">Type</th>
+                                <th class="py-3 px-4 text-center">Qty</th>
+                                <th class="py-3 px-4">Reason</th>
+                                <th class="py-3 px-4">Actor</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+                            @foreach (var mv in inv.Movements)
+                            {
+                                <tr>
+                                    <td class="py-2.5 px-4 whitespace-nowrap">@mv.CreatedAtFormatted</td>
+                                    <td class="py-2.5 px-4">@mv.BranchName</td>
+                                    <td class="py-2.5 px-4 font-bold">@mv.ProductName</td>
+                                    <td class="py-2.5 px-4"><span class="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 font-semibold">@mv.Type</span></td>
+                                    <td class="py-2.5 px-4 text-center font-bold @(mv.Quantity > 0 ? "text-emerald-600" : "text-rose-600")">@(mv.Quantity > 0 ? $"+{mv.Quantity}" : mv.Quantity.ToString())</td>
+                                    <td class="py-2.5 px-4">@(mv.Reason ?? "-")</td>
+                                    <td class="py-2.5 px-4">@(mv.ActorName ?? "System")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </article>
+        </div>
+    }
+    else if (Model.ActiveTab == "equipment")
+    {
+        var eq = Model.EquipmentReport;
+        <div class="space-y-6">
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-4">
+                <article class="bg-white/95 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
+                    <span class="text-[11px] uppercase font-bold text-slate-500 block">Total (@eq.BranchName)</span>
+                    <h3 class="text-2xl font-black text-slate-900 dark:text-white mt-1">@eq.TotalEquipment</h3>
+                </article>
+                <article class="bg-white/95 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
+                    <span class="text-[11px] uppercase font-bold text-emerald-600 block">In Service</span>
+                    <h3 class="text-2xl font-black text-emerald-700 dark:text-emerald-400 mt-1">@eq.InServiceCount</h3>
+                </article>
+                <article class="bg-white/95 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
+                    <span class="text-[11px] uppercase font-bold text-amber-600 block">Maintenance / Out</span>
+                    <h3 class="text-2xl font-black text-amber-700 dark:text-amber-400 mt-1">@(eq.UnderMaintenanceCount + eq.OutOfServiceCount)</h3>
+                </article>
+                <article class="bg-white/95 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
+                    <span class="text-[11px] uppercase font-bold text-rose-600 block">Poor / Overdue</span>
+                    <h3 class="text-2xl font-black text-rose-600 mt-1">@eq.PoorConditionCount / @eq.OverdueCount</h3>
+                </article>
+                <article class="bg-white/95 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
+                    <span class="text-[11px] uppercase font-bold text-slate-400 block">Retired</span>
+                    <h3 class="text-2xl font-black text-slate-500 mt-1">@eq.RetiredCount</h3>
+                </article>
+            </div>
+
+            <article class="bg-white/95 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-100 dark:border-slate-800">
+                    <h3 class="text-base font-serif font-bold text-slate-900 dark:text-white">Flagged Equipment &amp; Maintenance Attention</h3>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs">
+                        <thead class="bg-slate-50 dark:bg-slate-800/60 uppercase font-bold text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                            <tr>
+                                <th class="py-3 px-4">Tag</th>
+                                <th class="py-3 px-4">Asset</th>
+                                <th class="py-3 px-4">Branch</th>
+                                <th class="py-3 px-4">Assigned</th>
+                                <th class="py-3 px-4">Flags</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+                            @if (!eq.FlaggedItems.Any())
+                            {
+                                <tr><td colspan="5" class="py-6 text-center text-slate-400 italic">No equipment flagged for maintenance or inspection.</td></tr>
+                            }
+                            @foreach (var item in eq.FlaggedItems)
+                            {
+                                <tr>
+                                    <td class="py-2.5 px-4 font-mono font-bold text-amber-700">@item.AssetTag</td>
+                                    <td class="py-2.5 px-4 font-bold">@item.Name</td>
+                                    <td class="py-2.5 px-4">@item.BranchName</td>
+                                    <td class="py-2.5 px-4">@(item.AssignedBarber ?? "Unassigned")</td>
+                                    <td class="py-2.5 px-4 font-semibold text-rose-700 dark:text-rose-400">@item.FlagSummary</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </article>
+
+            <article class="bg-white/95 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-100 dark:border-slate-800">
+                    <h3 class="text-base font-serif font-bold text-slate-900 dark:text-white">Recent Equipment Inspections</h3>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs">
+                        <thead class="bg-slate-50 dark:bg-slate-800/60 uppercase font-bold text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                            <tr>
+                                <th class="py-3 px-4">Checked</th>
+                                <th class="py-3 px-4">Asset</th>
+                                <th class="py-3 px-4">Branch</th>
+                                <th class="py-3 px-4">Condition</th>
+                                <th class="py-3 px-4">Next Due</th>
+                                <th class="py-3 px-4">Inspector</th>
+                                <th class="py-3 px-4">Notes</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+                            @foreach (var log in eq.RecentInspections)
+                            {
+                                <tr>
+                                    <td class="py-2.5 px-4 whitespace-nowrap">@log.CheckedAtFormatted</td>
+                                    <td class="py-2.5 px-4 font-bold">@log.EquipmentName (@log.AssetTag)</td>
+                                    <td class="py-2.5 px-4">@log.BranchName</td>
+                                    <td class="py-2.5 px-4 font-semibold">@log.Condition</td>
+                                    <td class="py-2.5 px-4">@log.NextCheckDue</td>
+                                    <td class="py-2.5 px-4">@log.CheckedByName</td>
+                                    <td class="py-2.5 px-4">@(log.Notes ?? "-")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </article>
+        </div>
+    }
+    else if (Model.ActiveTab == "branches" && Model.CanViewBranchComparison)
+    {
+        var bc = Model.BranchComparison;
+        <div class="space-y-6">
+            <div class="bg-white/95 dark:bg-slate-900 rounded-2xl border border-amber-900/10 dark:border-slate-800 shadow-sm p-4 flex flex-wrap items-center justify-between gap-4">
+                <form method="get" action="/admin/reports" class="flex flex-wrap items-center gap-2.5">
+                    <input type="hidden" name="tab" value="branches" />
+                    <label class="text-xs font-bold uppercase text-slate-600 dark:text-slate-300">Date Range:</label>
+                    <input type="date" name="startDate" value="@Model.StartDateString" class="filter-control h-[38px] text-xs dark:bg-slate-800 dark:border-slate-700" />
+                    <input type="date" name="endDate" value="@Model.EndDateString" class="filter-control h-[38px] text-xs dark:bg-slate-800 dark:border-slate-700" />
+                    <button type="submit" class="h-[38px] px-4 rounded-xl text-xs font-bold bg-slate-900 text-white">Compare</button>
+                </form>
+                <span class="text-xs font-semibold text-slate-500">@bc.PeriodLabel</span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <article class="kpi-accent-card bg-white/95 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
+                    <span class="text-xs uppercase font-bold text-slate-500 block">Consolidated Services</span>
+                    <h3 class="text-2xl font-black text-slate-900 dark:text-white mt-1 tabular-nums">@bc.FormattedConsolidatedServiceRevenue</h3>
+                    <p class="text-xs text-slate-500 mt-1">@bc.TotalCompletedBookings completed appointment(s)</p>
+                </article>
+                <article class="kpi-accent-card bg-white/95 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
+                    <span class="text-xs uppercase font-bold text-slate-500 block">Consolidated Products</span>
+                    <h3 class="text-2xl font-black text-amber-700 dark:text-amber-400 mt-1 tabular-nums">@bc.FormattedConsolidatedProductRevenue</h3>
+                </article>
+                <article class="kpi-accent-card bg-white/95 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
+                    <span class="text-xs uppercase font-bold text-slate-500 block">All-Branch Grand Total</span>
+                    <h3 class="text-2xl font-black text-emerald-700 dark:text-emerald-400 mt-1 tabular-nums">@bc.FormattedConsolidatedGrandTotal</h3>
+                </article>
+            </div>
+
+            <article class="bg-white/95 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6">
+                <h3 class="text-base font-serif font-bold text-slate-900 dark:text-white mb-4">Revenue by Branch</h3>
+                <div class="h-64">
+                    <canvas id="branchComparisonChart"></canvas>
+                </div>
+            </article>
+
+            <article class="bg-white/95 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs">
+                        <thead class="bg-slate-50 dark:bg-slate-800/60 uppercase font-bold text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                            <tr>
+                                <th class="py-3 px-4">Branch</th>
+                                <th class="py-3 px-4 text-center">Completed</th>
+                                <th class="py-3 px-4 text-right">Services</th>
+                                <th class="py-3 px-4 text-right">Products</th>
+                                <th class="py-3 px-4 text-right">Grand Total</th>
+                                <th class="py-3 px-4 text-center">Barbers</th>
+                                <th class="py-3 px-4 text-center">Low Stock</th>
+                                <th class="py-3 px-4 text-center">Flagged Eq.</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+                            @foreach (var row in bc.Branches)
+                            {
+                                <tr>
+                                    <td class="py-3 px-4 font-bold text-slate-900 dark:text-white">@row.BranchName</td>
+                                    <td class="py-3 px-4 text-center">@row.CompletedBookings</td>
+                                    <td class="py-3 px-4 text-right tabular-nums">@row.FormattedServiceRevenue</td>
+                                    <td class="py-3 px-4 text-right tabular-nums">@row.FormattedProductRevenue</td>
+                                    <td class="py-3 px-4 text-right font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">@row.FormattedGrandTotal</td>
+                                    <td class="py-3 px-4 text-center">@row.ActiveBarbersCount</td>
+                                    <td class="py-3 px-4 text-center font-bold @(row.LowStockCount > 0 ? "text-rose-600" : "")">@row.LowStockCount</td>
+                                    <td class="py-3 px-4 text-center font-bold @(row.FlaggedEquipmentCount > 0 ? "text-amber-600" : "")">@row.FlaggedEquipmentCount</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </article>
+        </div>
+    }
 </div>
 
 @section Scripts {
+<script id="reportsChartData" type="application/json">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(new {
+    formattedServiceTotal = Model.DailyReport.FormattedTotalSales,
+    formattedProductTotal = Model.DailyReport.ProductSales.FormattedTotal,
+    formattedGrandTotal = Model.DailyReport.FormattedGrandTotal,
+    dailyServiceSales = Model.DailyReport.TotalSales,
+    dailyProductSales = Model.DailyReport.ProductSales.Total,
+    barberLabels = Model.DailyReport.ByBarber.Select(b => b.Name),
+    barberSales = Model.DailyReport.ByBarber.Select(b => b.TotalSales),
+    monthDays = Model.MonthlyReport.DailyTotals.Select(d => d.Day.ToString()),
+    monthServices = Model.MonthlyReport.DailyTotals.Select(d => d.TotalSales),
+    monthProducts = Model.MonthlyReport.DailyTotals.Select(d => d.ProductSales),
+    branchLabels = Model.BranchComparison.Branches.Select(b => b.BranchName),
+    branchServices = Model.BranchComparison.Branches.Select(b => b.ServiceRevenue),
+    branchProducts = Model.BranchComparison.Branches.Select(b => b.ProductRevenue)
+}))</script>
 <script>
+    const reportsData = JSON.parse(document.getElementById('reportsChartData')?.textContent || '{}');
+
     function getTodayStr() {
         return new Date().toISOString().split('T')[0];
     }
@@ -821,13 +1353,13 @@
         if (labelEl && totalEl) {
             if (type === 'service') {
                 labelEl.innerText = 'Service Appointments Subtotal:';
-                totalEl.innerText = '@Model.DailyReport.FormattedTotalSales';
+                totalEl.innerText = reportsData.formattedServiceTotal || '₱0.00';
             } else if (type === 'product') {
                 labelEl.innerText = 'Retail Products Subtotal:';
-                totalEl.innerText = '@Model.DailyReport.ProductSales.FormattedTotal';
+                totalEl.innerText = reportsData.formattedProductTotal || '₱0.00';
             } else {
                 labelEl.innerText = 'Grand Total Combined Revenue:';
-                totalEl.innerText = '@Model.DailyReport.FormattedGrandTotal';
+                totalEl.innerText = reportsData.formattedGrandTotal || '₱0.00';
             }
         }
     }
@@ -841,8 +1373,8 @@
         // 1. Daily Revenue Mix Doughnut
         const dailySplitCtx = document.getElementById('dailyRevenueSplitChart');
         if (dailySplitCtx) {
-            const serviceSales = @Model.DailyReport.TotalSales;
-            const productSales = @Model.DailyReport.ProductSales.Total;
+            const serviceSales = Number(reportsData.dailyServiceSales || 0);
+            const productSales = Number(reportsData.dailyProductSales || 0);
             new Chart(dailySplitCtx, {
                 type: 'doughnut',
                 data: {
@@ -876,8 +1408,8 @@
         // 2. Daily Barber Revenue Horizontal Bar Chart
         const dailyBarberCtx = document.getElementById('dailyBarberBarChart');
         if (dailyBarberCtx) {
-            const barberLabels = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.DailyReport.ByBarber.Select(b => b.Name)));
-            const barberSales = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.DailyReport.ByBarber.Select(b => b.TotalSales)));
+            const barberLabels = reportsData.barberLabels || [];
+            const barberSales = reportsData.barberSales || [];
 
             new Chart(dailyBarberCtx, {
                 type: 'bar',
@@ -926,9 +1458,9 @@
         // 3. Monthly Sales Trend Multi-Bar Chart
         const monthlyTrendCtx = document.getElementById('monthlySalesTrendChart');
         if (monthlyTrendCtx) {
-            const days = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.MonthlyReport.DailyTotals.Select(d => d.Day.ToString())));
-            const services = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.MonthlyReport.DailyTotals.Select(d => d.TotalSales)));
-            const products = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.MonthlyReport.DailyTotals.Select(d => d.ProductSales)));
+            const days = reportsData.monthDays || [];
+            const services = reportsData.monthServices || [];
+            const products = reportsData.monthProducts || [];
 
             new Chart(monthlyTrendCtx, {
                 type: 'bar',
@@ -989,6 +1521,42 @@
                                     return ` ${ctx.dataset.label}: ₱${Number(ctx.raw).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
                                 }
                             }
+                        }
+                    }
+                }
+            });
+        }
+
+        // 4. Branch Comparison Chart
+        const branchCompCtx = document.getElementById('branchComparisonChart');
+        if (branchCompCtx) {
+            new Chart(branchCompCtx, {
+                type: 'bar',
+                data: {
+                    labels: reportsData.branchLabels || [],
+                    datasets: [
+                        {
+                            label: 'Services',
+                            data: reportsData.branchServices || [],
+                            backgroundColor: '#1e293b',
+                            borderRadius: 4
+                        },
+                        {
+                            label: 'Products',
+                            data: reportsData.branchProducts || [],
+                            backgroundColor: '#d97706',
+                            borderRadius: 4
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: { stacked: true, grid: { display: false } },
+                        y: {
+                            stacked: true,
+                            ticks: { callback: function (v) { return '₱' + Number(v).toLocaleString(); } }
                         }
                     }
                 }

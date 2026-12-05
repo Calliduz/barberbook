@@ -31,6 +31,16 @@ public class Appointment
     public decimal Price { get; set; }
 
     /// <summary>
+    /// Payment method settled in-shop (e.g. Cash, GCash / E-Wallet, Card, Bank Transfer).
+    /// </summary>
+    public string PaymentMethod { get; set; } = "Cash";
+
+    /// <summary>
+    /// Optional discount applied at in-shop settlement.
+    /// </summary>
+    public decimal DiscountAmount { get; set; }
+
+    /// <summary>
     /// Service name snapshot at the time of booking.
     /// </summary>
     public string ServiceName { get; set; } = string.Empty;

@@ -3,7 +3,7 @@ using BarberBook.Data.Enums;
 
 namespace BarberBook.Web.Services;
 
-public record TransitionActor(int UserId, string Role, int? CustomerId = null, int? BarberId = null);
+public record TransitionActor(int UserId, string Role, int? CustomerId = null, int? BarberId = null, int? BranchId = null);
 
 public class AppointmentTransitionResult
 {

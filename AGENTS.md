@@ -19,11 +19,11 @@ You are the lead engineer for BarberBook, a web-based Barber Shop Management Sys
 - No online payment gateway or payment SDKs. Payments are settled in the shop; the system only records them.
 - No SMS or email sending in the core build.
 - Not a full accounting/POS system: no receipts, taxes, barcode scanning or ledgers.
-- One shop only: no branch or tenant model.
+- Single-brand multi-branch only: branches belong to one brand; no multi-tenant franchise (TenantId) model (LM-3).
 - Barbers can NEVER self-register. Only an admin creates barber accounts.
 
 ## ENGINEERING RULES
-1. Roles: customer, barber, admin. Enforce authorization on the server for every action using `[Authorize(Roles = "...")]` and policies; scope barber and customer queries to the logged-in user.
+1. Roles: customer, barber, manager, admin, owner. Enforce authorization on the server for every action using `[Authorize(Roles = "...")]` and policies; scope barber/customer queries to the logged-in user and manager queries to their assigned BranchId.
 2. Money is PHP (₱), stored exactly (`NUMERIC(10,2)` in PostgreSQL, `decimal` in C#), never floats, displayed like `₱1,340.00`.
 3. Store timestamps in UTC; do business logic and display in Asia/Manila with 12-hour times (9:00 AM).
 4. Only appointments with status "completed" count in sales and transactions (BR-07).

@@ -30,5 +30,20 @@ public static class ClaimsPrincipalExtensions
     {
         return principal.IsInRole(role.ToString());
     }
+
+    public static bool IsBrandWide(this ClaimsPrincipal principal)
+    {
+        return principal.IsInRole(AppRoles.Owner) || principal.IsInRole(AppRoles.Admin);
+    }
+
+    public static bool IsManagement(this ClaimsPrincipal principal)
+    {
+        return principal.IsBrandWide() || principal.IsInRole(AppRoles.Manager);
+    }
+
+    public static bool IsBranchManager(this ClaimsPrincipal principal)
+    {
+        return principal.IsInRole(AppRoles.Manager) && !principal.IsBrandWide();
+    }
 }
 
