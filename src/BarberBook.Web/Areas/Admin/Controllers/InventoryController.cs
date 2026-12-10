@@ -1137,8 +1137,14 @@ public class InventoryController : Controller
             return Forbid();
         }
 
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            TempData["Error"] = TempData["ErrorMessage"] = "A reason for voiding the product sale is required.";
+            return RedirectToAction(nameof(ProductSales));
+        }
+
         var userId = User.GetUserId();
-        var (success, error, _, _) = await _purchaseSaleService.VoidProductSaleAsync(id, reason ?? "Voided by management", userId);
+        var (success, error, _, _) = await _purchaseSaleService.VoidProductSaleAsync(id, reason.Trim(), userId);
         if (!success)
         {
             TempData["Error"] = TempData["ErrorMessage"] = error ?? "Could not void product sale.";
@@ -1266,6 +1272,11 @@ public class InventoryController : Controller
     [HttpPost("api/admin/product-sales/{id:int}/void")]
     public async Task<IActionResult> VoidProductSaleApi(int id, [FromBody] VoidProductSaleRequest? request = null)
     {
+        if (request == null || string.IsNullOrWhiteSpace(request.Reason))
+        {
+            return BadRequest(new ApiErrorResponse("VALIDATION_ERROR", "A reason for voiding the product sale is required."));
+        }
+
         var existing = await _purchaseSaleService.GetProductSaleByIdAsync(id);
         if (existing == null)
         {
@@ -1278,7 +1289,7 @@ public class InventoryController : Controller
         }
 
         var userId = User.GetUserId();
-        var (success, error, errorCode, _) = await _purchaseSaleService.VoidProductSaleAsync(id, request?.Reason ?? "Voided via API", userId);
+        var (success, error, errorCode, _) = await _purchaseSaleService.VoidProductSaleAsync(id, request.Reason.Trim(), userId);
         if (!success)
         {
             return BadRequest(new ApiErrorResponse(errorCode ?? "VOID_FAILED", error ?? "Could not void product sale."));

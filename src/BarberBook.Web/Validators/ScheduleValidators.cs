@@ -1,4 +1,5 @@
 using System.Globalization;
+using BarberBook.Web.Models.Reports;
 using BarberBook.Web.Models.Schedule;
 using FluentValidation;
 
@@ -124,6 +125,23 @@ public class CreateDayOffRequestValidator : AbstractValidator<CreateDayOffReques
     private static bool BeValidDate(string dateStr)
     {
         return DateTime.TryParseExact(dateStr, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+    }
+}
+
+public class SaveDailyCashCountRequestValidator : AbstractValidator<SaveDailyCashCountRequest>
+{
+    public SaveDailyCashCountRequestValidator()
+    {
+        RuleFor(x => x.Date)
+            .NotEmpty().WithMessage("Reconciliation date is required.")
+            .Must(d => DateTime.TryParseExact(d?.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            .WithMessage("Date must be in YYYY-MM-DD format.");
+
+        RuleFor(x => x.ActualCashCounted)
+            .GreaterThanOrEqualTo(0m).WithMessage("Actual cash counted cannot be negative.");
+
+        RuleFor(x => x.Notes)
+            .MaximumLength(500).WithMessage("Notes cannot exceed 500 characters.");
     }
 }
 

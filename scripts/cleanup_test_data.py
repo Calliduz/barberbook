@@ -81,12 +81,18 @@ db.users.update_one({'_id': 1}, {'$set': {
     'AccessFailedCount': 0
 }})
 
-db.users.update_many({'_id': {'$gte': 2, '$lte': 19}}, {'$set': {
-    'is_active': True,
-    'PasswordHash': CANONICAL_DEMO_HASH,
-    'LockoutEnd': None,
-    'AccessFailedCount': 0
-}})
+db.users.update_many(
+    {'$or': [
+        {'_id': {'$gte': 2, '$lte': 19}},
+        {'Email': {'$in': ['owner@barberbook.local', 'manager.manila@barberbook.local', 'manager.makati@barberbook.local']}}
+    ]},
+    {'$set': {
+        'is_active': True,
+        'PasswordHash': CANONICAL_DEMO_HASH,
+        'LockoutEnd': None,
+        'AccessFailedCount': 0
+    }}
+)
 db.users.update_one({'_id': 2}, {'$set': {'full_name': 'Ramon'}})
 db.users.update_one({'_id': 6}, {'$set': {'full_name': 'Rafael'}})
 
@@ -133,12 +139,26 @@ if equipment_to_delete:
     r_ec = db.equipment_checks.delete_many({'equipment_id': {'$in': equipment_to_delete}})
     print(f"Deleted {r_ea.deleted_count} test equipment assignments and {r_ec.deleted_count} checks")
 
-# 6. Clean test users (keep _id <= 19 and _id == 40 'Josh')
-users_to_delete = [u['_id'] for u in db.users.find() if u['_id'] > 19 and u['_id'] != 40]
+# 6. Clean test users (keep _id <= 19, _id == 40 'Josh', and V1 seeded owner/managers)
+canonical_emails = {'owner@barberbook.local', 'manager.manila@barberbook.local', 'manager.makati@barberbook.local'}
+users_to_delete = [
+    u['_id'] for u in db.users.find()
+    if u['_id'] > 19 and u['_id'] != 40 and u.get('Email') not in canonical_emails
+]
 if users_to_delete:
     r = db.users.delete_many({'_id': {'$in': users_to_delete}})
     print(f"Deleted {r.deleted_count} test users: {users_to_delete}")
     db.user_roles.delete_many({'user_id': {'$in': users_to_delete}})
+
+# 6.2 Clean synthetic QA product_sales & test daily_cash_counts
+qa_sales = [s['_id'] for s in db.product_sales.find({'notes': 'QA counter sale'})]
+if qa_sales:
+    db.product_sales.delete_many({'_id': {'$in': qa_sales}})
+    db.product_sale_items.delete_many({'product_sale_id': {'$in': qa_sales}})
+    db.stock_movements.delete_many({'ref_type': 'product_sale', 'ref_id': {'$in': qa_sales}})
+bad_cash = [c['_id'] for c in db.daily_cash_counts.find() if float(str(c.get('actual_cash_counted', 0))) < 0 or c.get('notes') in ('Neg', 'Negative cash test')]
+if bad_cash:
+    db.daily_cash_counts.delete_many({'_id': {'$in': bad_cash}})
 
 # 6.5 Clean test appointments (keep canonical seed appointments <= 1680)
 test_appts = [a['_id'] for a in db.appointments.find() if a['_id'] > 1680]

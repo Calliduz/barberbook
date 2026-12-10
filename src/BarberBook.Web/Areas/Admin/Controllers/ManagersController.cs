@@ -253,13 +253,24 @@ public class ManagersController : Controller
     }
 
     [HttpPost("admin/managers/{id:int}/toggle-status")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ToggleStatusForm(int id)
+    {
+        return await ProcessToggleStatusAsync(id, isApi: false);
+    }
+
     [HttpPost("api/admin/managers/{id:int}/toggle-status")]
-    public async Task<IActionResult> ToggleStatus(int id)
+    public async Task<IActionResult> ToggleStatusApi(int id)
+    {
+        return await ProcessToggleStatusAsync(id, isApi: true);
+    }
+
+    private async Task<IActionResult> ProcessToggleStatusAsync(int id, bool isApi)
     {
         var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Id == id && u.Role == UserRole.Manager);
         if (user == null)
         {
-            return IsJsonRequest()
+            return (isApi || IsJsonRequest())
                 ? NotFound(new ApiErrorResponse("NOT_FOUND", $"Manager with ID {id} not found."))
                 : NotFound();
         }
@@ -268,7 +279,7 @@ public class ManagersController : Controller
         await _dbContext.SaveChangesAsync();
 
         var statusText = user.IsActive ? "activated" : "deactivated";
-        if (IsJsonRequest())
+        if (isApi || IsJsonRequest())
         {
             return Ok(new { managerId = user.Id, isActive = user.IsActive, message = $"Manager '{user.FullName}' has been {statusText}." });
         }

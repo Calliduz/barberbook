@@ -5,6 +5,8 @@ using BarberBook.Web.Common;
 using BarberBook.Web.Models.Admin;
 using BarberBook.Web.Models.Reports;
 using BarberBook.Web.Services;
+using BarberBook.Web.Validators;
+using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -22,19 +24,22 @@ public class ReportsController : Controller
     private readonly BarberBookDbContext _dbContext;
     private readonly IClock _clock;
     private readonly DateTimeZone _zone;
+    private readonly IValidator<SaveDailyCashCountRequest> _cashCountValidator;
 
     public ReportsController(
         IReportingService reportingService,
         IBranchScopeService branchScopeService,
         BarberBookDbContext dbContext,
         IClock clock,
-        DateTimeZone? zone = null)
+        DateTimeZone? zone = null,
+        IValidator<SaveDailyCashCountRequest>? cashCountValidator = null)
     {
         _reportingService = reportingService;
         _branchScopeService = branchScopeService;
         _dbContext = dbContext;
         _clock = clock;
         _zone = zone ?? DateTimeZoneProviders.Tzdb["Asia/Manila"];
+        _cashCountValidator = cashCountValidator ?? new SaveDailyCashCountRequestValidator();
     }
 
     [Authorize(Roles = AppRoles.Management)]
@@ -212,6 +217,13 @@ public class ReportsController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> SaveManifestCashCount([FromForm] SaveDailyCashCountRequest request)
     {
+        var validation = await _cashCountValidator.ValidateAsync(request);
+        if (!validation.IsValid)
+        {
+            TempData["ErrorMessage"] = string.Join(" ", validation.Errors.Select(e => e.ErrorMessage));
+            return RedirectToAction(nameof(Index), new { tab = "manifest", branchId = request.BranchId });
+        }
+
         var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, request.BranchId);
         request.BranchId = scopedBranchId;
 
@@ -447,6 +459,13 @@ public class ReportsController : Controller
         if (request == null)
         {
             return BadRequest(new ApiErrorResponse("BAD_REQUEST", "Request body is required."));
+        }
+
+        var validation = await _cashCountValidator.ValidateAsync(request);
+        if (!validation.IsValid)
+        {
+            var errors = validation.Errors.ToDictionary(e => e.PropertyName, e => e.ErrorMessage);
+            return BadRequest(new ApiErrorResponse("VALIDATION_ERROR", "Validation failed.", errors));
         }
 
         request.BranchId = await _branchScopeService.GetScopedBranchIdAsync(User, request.BranchId);

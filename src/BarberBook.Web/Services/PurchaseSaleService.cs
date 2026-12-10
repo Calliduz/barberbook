@@ -314,8 +314,19 @@ public class PurchaseSaleService : IPurchaseSaleService
                 });
             }
 
-            var discountAmount = Math.Max(0m, request.DiscountAmount);
-            if (discountAmount > grossAmount) discountAmount = grossAmount;
+            if (request.DiscountAmount < 0m)
+            {
+                if (transaction != null) await transaction.RollbackAsync(ct);
+                return (false, "Discount amount cannot be negative.", "INVALID_DISCOUNT", null);
+            }
+
+            if (request.DiscountAmount > grossAmount)
+            {
+                if (transaction != null) await transaction.RollbackAsync(ct);
+                return (false, "Discount amount cannot exceed the gross sale subtotal.", "INVALID_DISCOUNT", null);
+            }
+
+            var discountAmount = request.DiscountAmount;
             var totalAmount = grossAmount - discountAmount;
             var paymentMethod = string.IsNullOrWhiteSpace(request.PaymentMethod) ? "Cash" : request.PaymentMethod.Trim();
 

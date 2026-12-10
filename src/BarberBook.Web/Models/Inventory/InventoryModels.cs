@@ -97,6 +97,7 @@ public class CreateProductRequest
     [JsonPropertyName("reorder_level")]
     public int ReorderLevel { get; set; } = 5;
 
+    [Range(0, 1000000, ErrorMessage = "Initial stock cannot be negative.")]
     [JsonPropertyName("initial_stock")]
     public int InitialStock { get; set; } = 0;
 

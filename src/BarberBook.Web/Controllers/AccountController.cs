@@ -3,6 +3,8 @@ using BarberBook.Data.Entities;
 using BarberBook.Data.Enums;
 using BarberBook.Web.Common;
 using BarberBook.Web.Models.Auth;
+using BarberBook.Web.Validators;
+using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
@@ -20,19 +22,25 @@ public class AccountController : Controller
     private readonly ILogger<AccountController> _logger;
     private readonly IClock _clock;
     private readonly IWebHostEnvironment _hostEnvironment;
+    private readonly IValidator<RegisterModel> _registerValidator;
+    private readonly IValidator<ChangePasswordModel> _changePasswordValidator;
 
     public AccountController(
         UserManager<ApplicationUser> userManager,
         SignInManager<ApplicationUser> signInManager,
         ILogger<AccountController> logger,
         IClock clock,
-        IWebHostEnvironment hostEnvironment)
+        IWebHostEnvironment hostEnvironment,
+        IValidator<RegisterModel>? registerValidator = null,
+        IValidator<ChangePasswordModel>? changePasswordValidator = null)
     {
         _userManager = userManager;
         _signInManager = signInManager;
         _logger = logger;
         _clock = clock;
         _hostEnvironment = hostEnvironment;
+        _registerValidator = registerValidator ?? new RegisterModelValidator();
+        _changePasswordValidator = changePasswordValidator ?? new ChangePasswordModelValidator();
     }
 
     [HttpGet]
@@ -205,23 +213,21 @@ public class AccountController : Controller
     {
         var model = inputModel ?? new RegisterModel();
 
-        if (string.IsNullOrWhiteSpace(model.FirstName) ||
-            string.IsNullOrWhiteSpace(model.LastName) ||
-            string.IsNullOrWhiteSpace(model.Email) ||
-            string.IsNullOrWhiteSpace(model.Password))
+        var validationResult = await _registerValidator.ValidateAsync(model);
+        if (!validationResult.IsValid)
         {
-            var msg = string.IsNullOrWhiteSpace(model.FirstName)
-                ? "First name is required."
-                : string.IsNullOrWhiteSpace(model.LastName)
-                    ? "Last name is required."
-                    : string.IsNullOrWhiteSpace(model.Email)
-                        ? "Email is required."
-                        : "Password is required.";
+            var msg = validationResult.Errors.First().ErrorMessage;
             if (isApi)
             {
-                return BadRequest(new ApiErrorResponse("VALIDATION_ERROR", msg));
+                return BadRequest(new ApiErrorResponse(
+                    "VALIDATION_ERROR",
+                    msg,
+                    validationResult.Errors.Select(e => new { field = e.PropertyName, message = e.ErrorMessage })));
             }
-            ModelState.AddModelError(string.Empty, msg);
+            foreach (var err in validationResult.Errors)
+            {
+                ModelState.AddModelError(err.PropertyName, err.ErrorMessage);
+            }
             return View("Register", model);
         }
 
@@ -376,13 +382,21 @@ public class AccountController : Controller
             return Unauthorized(new ApiErrorResponse("UNAUTHORIZED", "User not found."));
         }
 
-        if (string.IsNullOrWhiteSpace(model.CurrentPassword) || string.IsNullOrWhiteSpace(model.NewPassword))
+        var validationResult = await _changePasswordValidator.ValidateAsync(model);
+        if (!validationResult.IsValid)
         {
+            var msg = validationResult.Errors.First().ErrorMessage;
             if (isApi)
             {
-                return BadRequest(new ApiErrorResponse("VALIDATION_ERROR", "Current password and new password are required."));
+                return BadRequest(new ApiErrorResponse(
+                    "VALIDATION_ERROR",
+                    msg,
+                    validationResult.Errors.Select(e => new { field = e.PropertyName, message = e.ErrorMessage })));
             }
-            ModelState.AddModelError(string.Empty, "Current password and new password are required.");
+            foreach (var err in validationResult.Errors)
+            {
+                ModelState.AddModelError(err.PropertyName, err.ErrorMessage);
+            }
             return View("ChangePassword", model);
         }
 

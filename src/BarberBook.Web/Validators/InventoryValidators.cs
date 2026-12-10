@@ -201,6 +201,9 @@ public class CreateProductSaleRequestValidator : AbstractValidator<CreateProduct
             item.RuleFor(i => i.Quantity).GreaterThan(0).WithMessage("Quantity must be at least 1.");
         });
 
+        RuleFor(x => x.DiscountAmount)
+            .GreaterThanOrEqualTo(0m).WithMessage("Discount amount cannot be negative.");
+
         RuleFor(x => x.Notes)
             .MaximumLength(1000).WithMessage("Notes cannot exceed 1000 characters.");
     }

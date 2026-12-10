@@ -419,4 +419,158 @@ public class V1AlignmentTests : IClassFixture<WebApplicationFactory<Program>>
             }
         }
     }
+
+    [Fact]
+    public async Task V1_BR17_QAValidation_RejectsInvalidBranchHours_NegativeCashCount_AndInvalidSaleDiscounts()
+    {
+        await EnsureSeededAsync();
+        var (manilaId, _) = await GetTwoBranchIdsAsync();
+        var adminClient = await CreateAuthenticatedClientAsync(AdminEmail, AdminPassword);
+
+        // 1. Branch inverted hours & malformed time format
+        var invertedBranchResp = await adminClient.PostAsJsonAsync("/api/admin/branches", new CreateBranchRequest
+        {
+            Name = "Inverted Hours Branch",
+            Address = "123 QA St",
+            OpeningTime = "18:00",
+            ClosingTime = "09:00"
+        });
+        invertedBranchResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var badTimeBranchResp = await adminClient.PostAsJsonAsync("/api/admin/branches", new CreateBranchRequest
+        {
+            Name = "Bad Format Branch",
+            Address = "123 QA St",
+            OpeningTime = "99:99",
+            ClosingTime = "18:00"
+        });
+        badTimeBranchResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // 2. EOD Manifest negative cash count & malformed date
+        var negCashResp = await adminClient.PostAsJsonAsync("/api/admin/reports/manifest/cash-count", new SaveDailyCashCountRequest
+        {
+            Date = "2026-12-03",
+            BranchId = manilaId,
+            ActualCashCounted = -50m,
+            Notes = "Negative cash test"
+        });
+        negCashResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var badDateCashResp = await adminClient.PostAsJsonAsync("/api/admin/reports/manifest/cash-count", new SaveDailyCashCountRequest
+        {
+            Date = "not-a-date",
+            BranchId = manilaId,
+            ActualCashCounted = 500m,
+            Notes = "Bad date test"
+        });
+        badDateCashResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // 3. Product Sale negative / excessive discount & Void empty reason
+        var sku = $"SKU-VAL-{Guid.NewGuid():N}"[..16].ToUpperInvariant();
+        var prodResp = await adminClient.PostAsJsonAsync("/api/admin/inventory/products", new CreateProductRequest
+        {
+            Sku = sku,
+            Name = "QA Discount Test Clay",
+            Category = "Styling",
+            Unit = "jar",
+            CostPrice = 100m,
+            SellPrice = 200m,
+            ReorderLevel = 1,
+            InitialStock = 5,
+            BranchId = manilaId
+        });
+        prodResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var prod = await prodResp.Content.ReadFromJsonAsync<ProductDto>();
+
+        var negDiscountResp = await adminClient.PostAsJsonAsync("/api/admin/product-sales", new CreateProductSaleRequest
+        {
+            BranchId = manilaId,
+            DiscountAmount = -10m,
+            Items = new List<CreateProductSaleItemRequest> { new() { ProductId = prod!.Id, Quantity = 1 } }
+        });
+        negDiscountResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var overDiscountResp = await adminClient.PostAsJsonAsync("/api/admin/product-sales", new CreateProductSaleRequest
+        {
+            BranchId = manilaId,
+            DiscountAmount = 500m,
+            Items = new List<CreateProductSaleItemRequest> { new() { ProductId = prod.Id, Quantity = 1 } }
+        });
+        overDiscountResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var validSaleResp = await adminClient.PostAsJsonAsync("/api/admin/product-sales", new CreateProductSaleRequest
+        {
+            BranchId = manilaId,
+            DiscountAmount = 20m,
+            Items = new List<CreateProductSaleItemRequest> { new() { ProductId = prod.Id, Quantity = 1 } }
+        });
+        validSaleResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var validSale = await validSaleResp.Content.ReadFromJsonAsync<ProductSaleDto>();
+
+        var emptyVoidResp = await adminClient.PostAsJsonAsync($"/api/admin/product-sales/{validSale!.Id}/void", new VoidProductSaleRequest
+        {
+            Reason = ""
+        });
+        emptyVoidResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // 4. Negative initial stock rejected
+        var negStockResp = await adminClient.PostAsJsonAsync("/api/admin/inventory/products", new CreateProductRequest
+        {
+            Sku = $"NEGS-{Guid.NewGuid():N}"[..14].ToUpperInvariant(),
+            Name = "Negative Stock Product",
+            Category = "Styling",
+            Unit = "pcs",
+            CostPrice = 50m,
+            SellPrice = 100m,
+            ReorderLevel = 5,
+            InitialStock = -5,
+            BranchId = manilaId
+        });
+        negStockResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // 5. Auth validation: reject invalid phone & mismatched passwords on register & change-password
+        var guestClient = _factory.CreateClient();
+        var badPhoneReg = await guestClient.PostAsJsonAsync("/api/auth/register", new RegisterModel
+        {
+            FirstName = "Bad",
+            LastName = "Phone",
+            Email = $"badphone_{Guid.NewGuid():N}@test.local",
+            Phone = "abc-123",
+            Password = "Demo@Password1!",
+            ConfirmPassword = "Demo@Password1!"
+        });
+        badPhoneReg.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var mismatchRegEmail = $"mismatch_{Guid.NewGuid():N}@test.local";
+        var mismatchReg = await guestClient.PostAsJsonAsync("/api/auth/register", new RegisterModel
+        {
+            FirstName = "Mismatch",
+            LastName = "Pw",
+            Email = mismatchRegEmail,
+            Phone = "09171234567",
+            Password = "Demo@Password1!",
+            ConfirmPassword = "Demo@Password2!"
+        });
+        mismatchReg.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Register cleanly then confirm mismatched change-password is rejected
+        var goodReg = await guestClient.PostAsJsonAsync("/api/auth/register", new RegisterModel
+        {
+            FirstName = "Valid",
+            LastName = "User",
+            Email = mismatchRegEmail,
+            Phone = "09171234567",
+            Password = "Demo@Password1!",
+            ConfirmPassword = "Demo@Password1!"
+        });
+        goodReg.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var mismatchCp = await guestClient.PostAsJsonAsync("/api/auth/change-password", new ChangePasswordModel
+        {
+            CurrentPassword = "Demo@Password1!",
+            NewPassword = "Demo@Password2!",
+            ConfirmPassword = "WrongConfirm!"
+        });
+        mismatchCp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
 }
