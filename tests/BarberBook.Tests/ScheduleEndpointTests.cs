@@ -60,8 +60,22 @@ public class ScheduleEndpointTests : IClassFixture<WebApplicationFactory<Program
         var adminClient = await CreateAuthenticatedClientAsync("admin@barberbook.local", "Admin@BarberBook2026!");
         var anonClient = _factory.CreateClient();
 
-        // Target: future Monday 2026-12-07
-        var testDate = "2026-12-07";
+        // Target: next upcoming Monday in Asia/Manila
+        var manilaToday = SystemClock.Instance.GetCurrentInstant().InZone(DateTimeZoneProviders.Tzdb["Asia/Manila"]).Date;
+        var daysToMonday = ((int)IsoDayOfWeek.Monday - (int)manilaToday.DayOfWeek + 7) % 7;
+        var localDate = manilaToday.PlusDays(daysToMonday == 0 ? 7 : daysToMonday);
+        var testDate = localDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+        using (var prepScope = _factory.Services.CreateScope())
+        {
+            var db = prepScope.ServiceProvider.GetRequiredService<BarberBookDbContext>();
+            var staleDayOffs = await db.DaysOff.Where(d => d.BarberId == 3 && d.Date == localDate).ToListAsync();
+            if (staleDayOffs.Any())
+            {
+                db.DaysOff.RemoveRange(staleDayOffs);
+                await db.SaveChangesAsync();
+            }
+        }
 
         // 1. Set Monday hours for Miguel (Barber 3) to 09:00 - 12:00 (single morning shift)
         var updateHoursResponse = await adminClient.PutAsJsonAsync("/api/admin/barbers/3/working-hours", new SetWorkingHoursRequest
@@ -101,7 +115,6 @@ public class ScheduleEndpointTests : IClassFixture<WebApplicationFactory<Program
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<BarberBookDbContext>();
-            var localDate = new LocalDate(2026, 12, 7);
             var dayOff = await db.DaysOff.FirstOrDefaultAsync(d => d.BarberId == 3 && d.Date == localDate);
             if (dayOff != null)
             {

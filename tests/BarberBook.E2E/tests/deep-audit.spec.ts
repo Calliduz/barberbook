@@ -6,8 +6,8 @@ test.describe('Deep System & Bug Audit — All User Roles & Views', () => {
     // 1. Home
     await page.goto('/');
     await expect(page.locator('text=The Art of Classic Grooming')).toBeVisible();
-    await expect(page.locator('text=Live Station · Manila Main Branch')).toBeVisible();
-    await expect(page.locator('text=Master Ramon')).toBeVisible();
+    await expect(page.getByText('Est. 2026 • Metro Manila')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Meet Our Master Barbers' })).toBeVisible();
 
     // 2. Branches Directory
     await page.goto('/branches');
@@ -84,8 +84,8 @@ test.describe('Deep System & Bug Audit — All User Roles & Views', () => {
     await page.waitForURL(url => url.pathname.includes('/admin'));
 
     // Verify Dashboard Analytics
-    await expect(page.getByText('✂ Cuts & Services')).toBeVisible();
-    await expect(page.getByText('🧴 Grooming Products')).toBeVisible();
+    await expect(page.getByText('Cuts & Services').first()).toBeVisible();
+    await expect(page.getByText('Grooming Products').first()).toBeVisible();
     await expect(page.locator('text=Active Branches & Workstations')).toBeVisible();
 
     // Verify Reports Monthly Cuts vs Product Sales Chart
@@ -115,16 +115,17 @@ test.describe('Deep System & Bug Audit — All User Roles & Views', () => {
     await expect(signOutBtn).toBeVisible();
     await signOutBtn.click();
 
-    // Check dialog opens
+    // Check dialog opens (native <dialog> using showModal)
     const dialog = page.locator('#barberbook-confirm-dialog');
     await expect(dialog).toBeVisible();
-    await expect(dialog).toHaveClass(/opacity-100/);
+    await expect(dialog).toHaveAttribute('open', '');
 
     // Click Cancel
     const cancelBtn = page.locator('#confirm-dialog-cancel-btn');
     await cancelBtn.click();
 
     // Check dialog closes
-    await expect(dialog).toHaveClass(/hidden/);
+    await expect(dialog).not.toBeVisible();
+    await expect(dialog).not.toHaveAttribute('open', '');
   });
 });

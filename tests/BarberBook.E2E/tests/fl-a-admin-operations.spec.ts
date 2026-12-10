@@ -59,7 +59,7 @@ test.describe('FL-A — Admin Operations End-to-End Flow', () => {
     // 5. View Sales Reports & Verify Paper Oracle (RP-1, RP-2, Paper §7.3: ₱1,340.00)
     await page.goto('/admin/reports?date=2026-09-14');
     await page.waitForLoadState('networkidle');
-    await expect(page.locator('h1')).toContainText('Sales & Transaction Reports');
+    await expect(page.locator('h1')).toContainText('Reports & Analytics');
     await expect(page.locator('body')).toContainText('Daily Sales');
     await expect(page.locator('body')).toContainText('Monthly Sales');
 

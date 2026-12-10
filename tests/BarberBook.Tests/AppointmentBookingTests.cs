@@ -47,6 +47,13 @@ public class AppointmentBookingTests : IClassFixture<WebApplicationFactory<Progr
         await db.SaveChangesAsync();
     }
 
+    private LocalDate GetNextUpcomingDay(IsoDayOfWeek targetDay)
+    {
+        var manilaToday = SystemClock.Instance.GetCurrentInstant().InZone(_zone).Date;
+        var days = ((int)targetDay - (int)manilaToday.DayOfWeek + 7) % 7;
+        return manilaToday.PlusDays(days == 0 ? 7 : days);
+    }
+
     private async Task<HttpClient> CreateAuthenticatedClientAsync(string email, string password)
     {
         var client = _factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -77,7 +84,7 @@ public class AppointmentBookingTests : IClassFixture<WebApplicationFactory<Progr
         var clientJuan = await CreateAuthenticatedClientAsync("juan@barberbook.local", "Demo@BarberBook2026!");
         var clientMark = await CreateAuthenticatedClientAsync("mark@barberbook.local", "Demo@BarberBook2026!");
 
-        var testDate = new LocalDate(2026, 12, 9); // Wednesday
+        var testDate = GetNextUpcomingDay(IsoDayOfWeek.Wednesday);
         var slotManila = testDate.At(new LocalTime(10, 0));
         var slotInstant = slotManila.InZoneStrictly(_zone).ToInstant();
 
@@ -143,7 +150,7 @@ public class AppointmentBookingTests : IClassFixture<WebApplicationFactory<Progr
 
         var client = await CreateAuthenticatedClientAsync("juan@barberbook.local", "Demo@BarberBook2026!");
 
-        var testDate = new LocalDate(2026, 12, 10); // Thursday
+        var testDate = GetNextUpcomingDay(IsoDayOfWeek.Thursday);
         var slotManila = testDate.At(new LocalTime(11, 0));
         var slotInstant = slotManila.InZoneStrictly(_zone).ToInstant();
 
@@ -180,7 +187,8 @@ public class AppointmentBookingTests : IClassFixture<WebApplicationFactory<Progr
 
         var created = await postResponse.Content.ReadFromJsonAsync<AppointmentDetailDto>();
         created.Should().NotBeNull();
-        created!.ReferenceCode.Should().MatchRegex(@"^BB-20261210-\d{4}$", "Reference code format must be BB-YYYYMMDD-####");
+        var expectedDateCode = testDate.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture);
+        created!.ReferenceCode.Should().MatchRegex($@"^BB-{expectedDateCode}-\d{{4}}$", "Reference code format must be BB-YYYYMMDD-####");
         created.Status.Should().Be("pending");
         created.StatusDisplay.Should().Be("Pending — awaiting confirmation by the shop");
         created.ServiceName.Should().Be("Haircut");
@@ -242,7 +250,7 @@ public class AppointmentBookingTests : IClassFixture<WebApplicationFactory<Progr
         var client = await CreateAuthenticatedClientAsync("juan@barberbook.local", "Demo@BarberBook2026!");
 
         // 10:15 is not on the 30-minute grid
-        var testDate = new LocalDate(2026, 12, 11);
+        var testDate = GetNextUpcomingDay(IsoDayOfWeek.Friday);
         var offGridInstant = testDate.At(new LocalTime(10, 15)).InZoneStrictly(_zone).ToInstant();
 
         var payload = new CreateAppointmentRequest
@@ -266,7 +274,7 @@ public class AppointmentBookingTests : IClassFixture<WebApplicationFactory<Progr
         var client = await CreateAuthenticatedClientAsync("juan@barberbook.local", "Demo@BarberBook2026!");
 
         // Ramon works 9:00 AM - 6:00 PM. 8:00 PM (20:00) is outside working hours
-        var testDate = new LocalDate(2026, 12, 11);
+        var testDate = GetNextUpcomingDay(IsoDayOfWeek.Friday);
 
         using (var scope = _factory.Services.CreateScope())
         {
@@ -298,7 +306,7 @@ public class AppointmentBookingTests : IClassFixture<WebApplicationFactory<Progr
         await EnsureSeededAsync();
         var client = await CreateAuthenticatedClientAsync("juan@barberbook.local", "Demo@BarberBook2026!");
 
-        var testDate = new LocalDate(2026, 12, 12); // Saturday
+        var testDate = GetNextUpcomingDay(IsoDayOfWeek.Saturday);
 
         using (var scope = _factory.Services.CreateScope())
         {
@@ -328,6 +336,17 @@ public class AppointmentBookingTests : IClassFixture<WebApplicationFactory<Progr
 
         var content = await response.Content.ReadAsStringAsync();
         content.Should().Contain("DAY_OFF");
+
+        using (var cleanupScope = _factory.Services.CreateScope())
+        {
+            var db = cleanupScope.ServiceProvider.GetRequiredService<BarberBookDbContext>();
+            var testDaysOff = await db.DaysOff.Where(d => d.BarberId == 1 && d.Date == testDate && d.Reason == "Personal vacation").ToListAsync();
+            if (testDaysOff.Any())
+            {
+                db.DaysOff.RemoveRange(testDaysOff);
+                await db.SaveChangesAsync();
+            }
+        }
     }
 
     [Fact]
@@ -340,7 +359,7 @@ public class AppointmentBookingTests : IClassFixture<WebApplicationFactory<Progr
         await EnsureWorkingHoursAsync(1, 1); // Monday
         var client = await CreateAuthenticatedClientAsync("juan@barberbook.local", "Demo@BarberBook2026!");
 
-        var testDate = new LocalDate(2026, 12, 14); // Monday
+        var testDate = GetNextUpcomingDay(IsoDayOfWeek.Monday);
         var slotInstant = testDate.At(new LocalTime(14, 0)).InZoneStrictly(_zone).ToInstant();
 
         // Clean up prior test data
@@ -416,7 +435,7 @@ public class AppointmentBookingTests : IClassFixture<WebApplicationFactory<Progr
         var clientRamon = await CreateAuthenticatedClientAsync("ramon@barberbook.local", "Demo@BarberBook2026!");
         var clientAdmin = await CreateAuthenticatedClientAsync("admin@barberbook.local", "Admin@BarberBook2026!");
 
-        var testDate = new LocalDate(2026, 12, 22); // Tuesday
+        var testDate = GetNextUpcomingDay(IsoDayOfWeek.Tuesday);
         var slotInstant = testDate.At(new LocalTime(15, 0)).InZoneStrictly(_zone).ToInstant();
 
         // Clean up prior test data
@@ -472,10 +491,7 @@ public class AppointmentBookingTests : IClassFixture<WebApplicationFactory<Progr
         var client = await CreateAuthenticatedClientAsync("juan@barberbook.local", "Demo@BarberBook2026!");
 
         // Target the next upcoming Wednesday at 2:00 PM Manila time (always strictly in the future)
-        var manilaToday = SystemClock.Instance.GetCurrentInstant().InZone(_zone).Date;
-        var daysUntilWed = ((int)IsoDayOfWeek.Wednesday - (int)manilaToday.DayOfWeek + 7) % 7;
-        if (daysUntilWed == 0) daysUntilWed = 7;
-        var testDate = manilaToday.PlusDays(daysUntilWed);
+        var testDate = GetNextUpcomingDay(IsoDayOfWeek.Wednesday);
         var slotLocalTime = new LocalTime(14, 0);
         var slotInstant = testDate.At(slotLocalTime).InZoneStrictly(_zone).ToInstant();
 

@@ -71,14 +71,14 @@ public class ToastAndConfirmModalTests : IClassFixture<WebApplicationFactory<Pro
 
         var content = File.ReadAllText(confirmPath);
 
-        // Accessible Modal semantics matching custom backdrop dialog contract used by E2E checks
-        content.Should().Contain("id=\"barberbook-confirm-dialog\"");
+        // Accessible Native <dialog> semantics (showModal, light-dismiss, ARIA)
+        content.Should().Contain("<dialog id=\"barberbook-confirm-dialog\"");
         content.Should().Contain("role=\"dialog\"");
         content.Should().Contain("aria-modal=\"true\"");
         content.Should().Contain("aria-labelledby=\"confirm-dialog-title\"");
         content.Should().Contain("aria-describedby=\"confirm-dialog-desc\"");
-        content.Should().Contain("opacity-0");
-        content.Should().Contain("opacity-100");
+        content.Should().Contain("dialog.showModal()");
+        content.Should().Contain("dialog.close()");
 
         // Dark mode & Vintage Modern Styling
         content.Should().Contain("backdrop-blur-sm");
@@ -96,7 +96,7 @@ public class ToastAndConfirmModalTests : IClassFixture<WebApplicationFactory<Pro
 
         // Declarative data-confirm handlers
         content.Should().Contain("data-confirm");
-        content.Should().Contain("Escape");
+        content.Should().Contain("dialog.addEventListener('cancel'");
     }
 
     [Fact]
