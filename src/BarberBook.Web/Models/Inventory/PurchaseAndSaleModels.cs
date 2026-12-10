@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
+using BarberBook.Web.Models.Admin;
 
 namespace BarberBook.Web.Models.Inventory;
 
@@ -43,6 +44,9 @@ public class CreatePurchaseRequest
 
     [JsonPropertyName("updateCostPrice")]
     public bool UpdateCostPrice { get; set; } = true;
+
+    [JsonPropertyName("branchId")]
+    public int? BranchId { get; set; }
 }
 
 public class PurchaseItemDto
@@ -79,6 +83,12 @@ public class PurchaseDto
 {
     [JsonPropertyName("id")]
     public int Id { get; set; }
+
+    [JsonPropertyName("branchId")]
+    public int? BranchId { get; set; }
+
+    [JsonPropertyName("branchName")]
+    public string? BranchName { get; set; }
 
     [JsonPropertyName("supplierName")]
     public string SupplierName { get; set; } = string.Empty;
@@ -142,6 +152,24 @@ public class CreateProductSaleRequest
     [MinLength(1, ErrorMessage = "At least one item must be included in a product sale.")]
     [JsonPropertyName("items")]
     public List<CreateProductSaleItemRequest> Items { get; set; } = new();
+
+    [JsonPropertyName("branchId")]
+    public int? BranchId { get; set; }
+
+    [StringLength(50)]
+    [JsonPropertyName("paymentMethod")]
+    public string PaymentMethod { get; set; } = "Cash";
+
+    [Range(0, 1000000)]
+    [JsonPropertyName("discountAmount")]
+    public decimal DiscountAmount { get; set; } = 0m;
+}
+
+public class VoidProductSaleRequest
+{
+    [StringLength(500)]
+    [JsonPropertyName("reason")]
+    public string Reason { get; set; } = string.Empty;
 }
 
 public class ProductSaleItemDto
@@ -176,6 +204,12 @@ public class ProductSaleDto
     [JsonPropertyName("id")]
     public int Id { get; set; }
 
+    [JsonPropertyName("branchId")]
+    public int? BranchId { get; set; }
+
+    [JsonPropertyName("branchName")]
+    public string? BranchName { get; set; }
+
     [JsonPropertyName("soldAt")]
     public string SoldAt { get; set; } = string.Empty;
 
@@ -184,6 +218,18 @@ public class ProductSaleDto
 
     [JsonPropertyName("formattedTotalAmount")]
     public string FormattedTotalAmount { get; set; } = string.Empty;
+
+    [JsonPropertyName("paymentMethod")]
+    public string PaymentMethod { get; set; } = "Cash";
+
+    [JsonPropertyName("discountAmount")]
+    public decimal DiscountAmount { get; set; }
+
+    [JsonPropertyName("isVoided")]
+    public bool IsVoided { get; set; }
+
+    [JsonPropertyName("voidReason")]
+    public string? VoidReason { get; set; }
 
     [JsonPropertyName("customerId")]
     public int? CustomerId { get; set; }
@@ -226,6 +272,9 @@ public class AdminPurchasesViewModel
     public string FormattedTotalPurchasedCost { get; set; } = "₱0.00";
     public string? StartDate { get; set; }
     public string? EndDate { get; set; }
+    public List<BranchOptionDto> Branches { get; set; } = new();
+    public int? SelectedBranchId { get; set; }
+    public bool IsBranchLocked { get; set; }
 }
 
 public class AdminProductSalesViewModel
@@ -239,6 +288,9 @@ public class AdminProductSalesViewModel
     public int? FilterProductId { get; set; }
     public string? StartDate { get; set; }
     public string? EndDate { get; set; }
+    public List<BranchOptionDto> Branches { get; set; } = new();
+    public int? SelectedBranchId { get; set; }
+    public bool IsBranchLocked { get; set; }
 }
 
 public class CustomerLookupDto

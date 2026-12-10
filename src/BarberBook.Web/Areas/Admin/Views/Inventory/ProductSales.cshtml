@@ -1,6 +1,9 @@
 @model BarberBook.Web.Models.Inventory.AdminProductSalesViewModel
 @{
     ViewData["Title"] = "Sell Products & Counter Sales";
+    var branchQuery = Model.SelectedBranchId.HasValue ? $"&branchId={Model.SelectedBranchId.Value}" : "";
+    var branchQueryFirst = Model.SelectedBranchId.HasValue ? $"?branchId={Model.SelectedBranchId.Value}" : "";
+    var selectedBranchName = Model.Branches.FirstOrDefault(b => b.Id == Model.SelectedBranchId)?.Name ?? "All Branches";
 }
 
 <div class="space-y-8">
@@ -37,22 +40,22 @@
 
     <!-- Sub-Navigation Links for Inventory & Purchasing Modules -->
     <nav aria-label="Inventory navigation" class="inline-flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-100 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs font-bold shadow-inner">
-        <a href="/admin/inventory?tab=products" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
+        <a href="/admin/inventory?tab=products@(branchQuery)" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
             Retail Products
         </a>
-        <a href="/admin/purchases" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
+        <a href="/admin/purchases@(branchQueryFirst)" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
             Buy (Purchases)
         </a>
         <span class="px-3.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 text-slate-950 dark:text-slate-100 shadow-xs border border-slate-200/80 dark:border-slate-700">
             Sell (Product Sales)
         </span>
-        <a href="/admin/inventory?tab=equipment" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
+        <a href="/admin/inventory?tab=equipment@(branchQuery)" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
             Equipment Assets
         </a>
-        <a href="/admin/equipment/per-barber" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
+        <a href="/admin/equipment/per-barber@(branchQueryFirst)" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
             Equipment per Barber
         </a>
-        <a href="/admin/equipment/quality" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
+        <a href="/admin/equipment/quality@(branchQueryFirst)" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
             Quality Monitoring
         </a>
     </nav>
@@ -70,7 +73,7 @@
         <article class="card kpi-accent-card bg-white/95 dark:bg-slate-900 rounded-2xl border border-amber-900/10 dark:border-slate-800 shadow-sm p-5">
             <span class="text-xs uppercase font-bold text-slate-500 dark:text-slate-400 block">Completed Sales</span>
             <div class="mt-2 flex items-baseline gap-2">
-                <span class="text-3xl kpi-value font-sans font-black tabular-nums text-slate-900 dark:text-slate-100">@Model.Sales.Count</span>
+                <span class="text-3xl kpi-value font-sans font-black tabular-nums text-slate-900 dark:text-slate-100">@Model.Sales.Count(s => !s.IsVoided)</span>
                 <span class="text-xs text-slate-500 dark:text-slate-400 font-medium">transactions</span>
             </div>
             <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">In-shop counter settlements</p>
@@ -90,6 +93,24 @@
     <article class="card bg-white/95 dark:bg-slate-900 rounded-2xl border border-amber-900/10 dark:border-slate-800 shadow-sm overflow-hidden p-5 space-y-4">
         <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
             <form method="get" action="/admin/product-sales" class="flex flex-wrap items-center gap-3">
+                @if (!Model.IsBranchLocked)
+                {
+                    <div class="flex items-center gap-2">
+                        <label class="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Branch:</label>
+                        <select name="branchId" class="filter-control font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 py-1.5 px-3 text-xs focus:border-amber-500 focus:ring-1 focus:ring-amber-500">
+                            <option value="">All Branches</option>
+                            @foreach (var b in Model.Branches)
+                            {
+                                <option value="@b.Id" selected="@(Model.SelectedBranchId == b.Id)">@b.Name</option>
+                            }
+                        </select>
+                    </div>
+                }
+                else if (Model.SelectedBranchId.HasValue)
+                {
+                    <input type="hidden" name="branchId" value="@Model.SelectedBranchId.Value" />
+                    <span class="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">@selectedBranchName</span>
+                }
                 <div class="flex items-center gap-2">
                     <label class="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">From:</label>
                     <input type="date" name="startDate" value="@Model.StartDate"
@@ -113,7 +134,7 @@
                 <button type="submit" class="py-2 px-4 rounded-xl text-xs font-bold bg-slate-900 dark:bg-slate-800 text-white hover:bg-slate-800 dark:hover:bg-slate-700 transition shadow-xs active:scale-95">
                     Filter
                 </button>
-                @if (!string.IsNullOrEmpty(Model.StartDate) || !string.IsNullOrEmpty(Model.EndDate) || Model.FilterProductId.HasValue)
+                @if (!string.IsNullOrEmpty(Model.StartDate) || !string.IsNullOrEmpty(Model.EndDate) || Model.FilterProductId.HasValue || (!Model.IsBranchLocked && Model.SelectedBranchId.HasValue))
                 {
                     <a href="/admin/product-sales" class="text-xs font-bold text-amber-700 dark:text-amber-400 hover:text-amber-800 underline active:scale-95">Clear</a>
                 }
@@ -134,8 +155,10 @@
                     <thead class="bg-slate-50/90 dark:bg-slate-850 text-[11px] uppercase font-bold tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
                         <tr>
                             <th class="py-3 px-4">Sale Date</th>
+                            <th class="py-3 px-4">Branch</th>
                             <th class="py-3 px-4">Receipt / Ref</th>
                             <th class="py-3 px-4">Customer</th>
+                            <th class="py-3 px-4">Payment</th>
                             <th class="py-3 px-4 text-center">Items</th>
                             <th class="py-3 px-4 text-right">Total Amount (₱)</th>
                             <th class="py-3 px-4">Recorded By</th>
@@ -146,40 +169,61 @@
                     <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
                         @foreach (var s in Model.Sales)
                         {
-                            <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition">
+                            <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition @(s.IsVoided ? "opacity-60 bg-rose-50/30 dark:bg-rose-950/10" : "")">
                                 <td class="py-3 px-4 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
                                     @s.SoldAt
                                 </td>
+                                <td class="py-3 px-4 text-xs">
+                                    <span class="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium whitespace-nowrap">@(s.BranchName ?? "Shared")</span>
+                                </td>
                                 <td class="py-3 px-4 font-mono text-xs text-slate-500 dark:text-slate-400">
                                     #PS-@s.Id.ToString("D5")
+                                    @if (s.IsVoided)
+                                    {
+                                        <span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300">VOIDED</span>
+                                    }
                                 </td>
                                 <td class="py-3 px-4 font-medium text-slate-800 dark:text-slate-200">
                                     @(s.CustomerName ?? "Walk-in Customer")
+                                </td>
+                                <td class="py-3 px-4 text-xs">
+                                    <span class="px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 font-semibold">@s.PaymentMethod</span>
+                                    @if (s.DiscountAmount > 0)
+                                    {
+                                        <div class="text-[10px] text-slate-400">Disc: -₱@s.DiscountAmount.ToString("N2")</div>
+                                    }
                                 </td>
                                 <td class="py-3 px-4 text-center">
                                     <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                                         @s.Items.Count item@(s.Items.Count > 1 ? "s" : "")
                                     </span>
                                 </td>
-                                <td class="py-3 px-4 text-right font-serif font-bold text-amber-800 dark:text-amber-400 whitespace-nowrap">
+                                <td class="py-3 px-4 text-right font-serif font-bold text-amber-800 dark:text-amber-400 whitespace-nowrap @(s.IsVoided ? "line-through text-rose-600 dark:text-rose-400" : "")">
                                     @s.FormattedTotalAmount
                                 </td>
                                 <td class="py-3 px-4 text-xs text-slate-600 dark:text-slate-400">
                                     @(s.RecordedByName ?? "Administrator")
                                 </td>
                                 <td class="py-3 px-4 text-xs text-slate-500 dark:text-slate-400 max-w-xs truncate">
-                                    @(s.Notes ?? "-")
+                                    @(s.IsVoided && !string.IsNullOrEmpty(s.VoidReason) ? $"Void: {s.VoidReason}" : (s.Notes ?? "-"))
                                 </td>
-                                <td class="py-3 px-4 text-right">
+                                <td class="py-3 px-4 text-right whitespace-nowrap space-x-1">
                                     <button type="button" onclick="showSaleItems(@s.Id)"
                                             class="py-1 px-2.5 rounded-lg text-xs font-bold bg-amber-500/10 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300 hover:bg-amber-500/20 transition active:scale-95">
                                         View Items
                                     </button>
+                                    @if (!s.IsVoided)
+                                    {
+                                        <button type="button" onclick="openVoidSaleModal(@s.Id)"
+                                                class="py-1 px-2.5 rounded-lg text-xs font-bold bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 transition active:scale-95">
+                                            Void
+                                        </button>
+                                    }
                                 </td>
                             </tr>
                             <!-- Hidden Line Items Row -->
                             <tr id="sale-details-@s.Id" class="hidden bg-slate-50/90 dark:bg-slate-850/60 border-b border-slate-200 dark:border-slate-800">
-                                <td colspan="8" class="p-4">
+                                <td colspan="10" class="p-4">
                                     <div class="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
                                         <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">Items Sold</h4>
                                         <table class="w-full text-xs text-left">
@@ -261,6 +305,22 @@
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div class="min-w-0">
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">Branch *</label>
+                    <select id="sBranchId" required class="modal-input font-medium w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:ring-1 focus:ring-amber-500">
+                        @if (Model.IsBranchLocked && Model.SelectedBranchId.HasValue)
+                        {
+                            <option value="@Model.SelectedBranchId.Value" selected>@selectedBranchName</option>
+                        }
+                        else
+                        {
+                            @foreach (var b in Model.Branches)
+                            {
+                                <option value="@b.Id" selected="@(Model.SelectedBranchId == b.Id)">@b.Name</option>
+                            }
+                        }
+                    </select>
+                </div>
+                <div class="min-w-0">
                     <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">Customer</label>
                     <select id="sCustomerId" class="modal-input font-medium w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:ring-1 focus:ring-amber-500">
                         <option value="">Walk-in Customer (No Account)</option>
@@ -270,9 +330,26 @@
                         }
                     </select>
                 </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div class="min-w-0">
                     <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">Sale Date</label>
                     <input type="date" id="sSoldAt"
+                           class="modal-input font-medium w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:ring-1 focus:ring-amber-500" />
+                </div>
+                <div class="min-w-0">
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">Payment Method</label>
+                    <select id="sPaymentMethod" class="modal-input font-medium w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:ring-1 focus:ring-amber-500">
+                        <option value="Cash">Cash</option>
+                        <option value="GCash / E-Wallet">GCash / E-Wallet</option>
+                        <option value="Card">Card</option>
+                        <option value="Bank Transfer">Bank Transfer</option>
+                    </select>
+                </div>
+                <div class="min-w-0">
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">Discount (₱)</label>
+                    <input type="number" step="0.01" min="0" value="0" id="sDiscountAmount" oninput="calculateTotal()"
                            class="modal-input font-medium w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:ring-1 focus:ring-amber-500" />
                 </div>
             </div>
@@ -322,15 +399,43 @@
     </div>
 </dialog>
 
+<!-- ========================================== -->
+<!-- VOID PRODUCT SALE MODAL                    -->
+<!-- ========================================== -->
+<dialog id="voidSaleModal" closedby="any" class="hidden m-auto rounded-2xl sm:rounded-3xl p-0 bg-transparent backdrop:bg-slate-950/70 backdrop:backdrop-blur-xs max-w-md w-[calc(100%-2rem)] shadow-2xl focus:outline-none">
+    <div class="modal-dialog bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 relative flex flex-col max-h-[88vh]">
+        <div class="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
+            <div>
+                <h3 class="text-xl font-serif font-black text-rose-700 dark:text-rose-400">Void Product Sale</h3>
+                <p id="voidSaleTitle" class="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5"></p>
+            </div>
+            <button type="button" onclick="closeVoidSaleModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition text-lg font-bold active:scale-95" aria-label="Close dialog">&times;</button>
+        </div>
+        <form id="voidSaleForm" method="post" action="" class="modal-body overflow-y-auto flex-1 space-y-4 py-2">
+            @Html.AntiForgeryToken()
+            <p class="text-xs text-slate-600 dark:text-slate-300">Voiding this sale restores deducted branch stock and excludes the receipt from completed sales totals.</p>
+            <div>
+                <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">Void Reason *</label>
+                <input type="text" name="reason" required placeholder="e.g. Wrong quantity or returned at counter" class="modal-input w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm" />
+            </div>
+            <div class="pt-4 flex justify-end gap-2 border-t border-slate-100 dark:border-slate-800 shrink-0">
+                <button type="button" onclick="closeVoidSaleModal()" class="py-2.5 px-4 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition">Cancel</button>
+                <button type="submit" class="py-2.5 px-5 rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-500 transition shadow-sm">Confirm Void</button>
+            </div>
+        </form>
+    </div>
+</dialog>
+
+<script id="activeProductsData" type="application/json">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Products.Select(p => new {
+    id = p.Id,
+    name = p.Name,
+    sku = p.Sku,
+    sellPrice = p.SellPrice,
+    stock = p.CurrentStock,
+    unit = p.Unit
+})))</script>
 <script>
-    const activeProducts = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Products.Select(p => new {
-        id = p.Id,
-        name = p.Name,
-        sku = p.Sku,
-        sellPrice = p.SellPrice,
-        stock = p.CurrentStock,
-        unit = p.Unit
-    })));
+    const activeProducts = JSON.parse(document.getElementById('activeProductsData')?.textContent || '[]');
 
     let saleLines = [];
 
@@ -339,6 +444,8 @@
         document.getElementById('saleLinesContainer').innerHTML = '';
         document.getElementById('sCustomerId').value = '';
         document.getElementById('sSoldAt').value = new Date().toISOString().split('T')[0];
+        document.getElementById('sPaymentMethod').value = 'Cash';
+        document.getElementById('sDiscountAmount').value = '0';
         document.getElementById('sNotes').value = '';
         document.getElementById('saleError').classList.add('hidden');
         addSaleLine();
@@ -346,6 +453,26 @@
         modal.classList.remove('hidden');
         if (typeof modal.showModal === 'function') {
             modal.showModal();
+        }
+    }
+
+    function openVoidSaleModal(saleId) {
+        document.getElementById('voidSaleForm').action = '/admin/product-sales/' + saleId + '/void';
+        document.getElementById('voidSaleTitle').innerText = 'Receipt #PS-' + String(saleId).padStart(5, '0');
+        const modal = document.getElementById('voidSaleModal');
+        modal.classList.remove('hidden');
+        if (typeof modal.showModal === 'function') {
+            modal.showModal();
+        }
+    }
+
+    function closeVoidSaleModal() {
+        const modal = document.getElementById('voidSaleModal');
+        if (modal) {
+            if (typeof modal.close === 'function' && modal.open) {
+                modal.close();
+            }
+            modal.classList.add('hidden');
         }
     }
 
@@ -361,12 +488,22 @@
 
     // Modern light-dismiss & cancel listeners
     const saleDialog = document.getElementById('saleModal');
-    if (saleDialog) {
+    if (saleDialog && !('closedBy' in HTMLDialogElement.prototype)) {
         saleDialog.addEventListener('click', (e) => {
-            if (e.target === saleDialog) {
+            if (e.target !== saleDialog) return;
+            const rect = saleDialog.getBoundingClientRect();
+            const isDialogContent = (
+                rect.top <= e.clientY &&
+                e.clientY <= rect.top + rect.height &&
+                rect.left <= e.clientX &&
+                e.clientX <= rect.left + rect.width
+            );
+            if (!isDialogContent) {
                 closeSaleModal();
             }
         });
+    }
+    if (saleDialog) {
         saleDialog.addEventListener('cancel', (e) => {
             e.preventDefault();
             closeSaleModal();
@@ -462,7 +599,9 @@
         saleLines.forEach(l => {
             total += (l.quantity || 0) * (l.unitPrice || 0);
         });
-        document.getElementById('sTotalAmountDisplay').textContent = `₱${total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        const discount = Math.max(0, parseFloat(document.getElementById('sDiscountAmount')?.value || '0') || 0);
+        const netTotal = Math.max(0, total - discount);
+        document.getElementById('sTotalAmountDisplay').textContent = `₱${netTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     }
 
     async function submitSale(e) {
@@ -478,9 +617,14 @@
         }
 
         const customerIdVal = document.getElementById('sCustomerId').value;
+        const branchVal = document.getElementById('sBranchId')?.value;
+        const discountVal = Math.max(0, parseFloat(document.getElementById('sDiscountAmount')?.value || '0') || 0);
         const payload = {
+            branchId: branchVal ? parseInt(branchVal, 10) : null,
             soldAt: document.getElementById('sSoldAt').value || null,
             customerId: customerIdVal ? parseInt(customerIdVal) : null,
+            paymentMethod: document.getElementById('sPaymentMethod')?.value || 'Cash',
+            discountAmount: discountVal,
             notes: document.getElementById('sNotes').value.trim() || null,
             items: validItems.map(l => ({
                 productId: l.productId,

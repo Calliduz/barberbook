@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Microsoft.EntityFrameworkCore.ValueGeneration;
 using MongoDB.Bson;
@@ -82,6 +83,7 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
     public DbSet<ProductSale> ProductSales => Set<ProductSale>();
     public DbSet<ProductSaleItem> ProductSaleItems => Set<ProductSaleItem>();
     public DbSet<Branch> Branches => Set<Branch>();
+    public DbSet<DailyCashCount> DailyCashCounts => Set<DailyCashCount>();
 
     private readonly IMongoClient? _mongoClient;
     private readonly string _databaseName;
@@ -95,6 +97,112 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
     {
         _mongoClient = mongoClient;
         _databaseName = Environment.GetEnvironmentVariable("MONGODB_DB_NAME") ?? "barberbook";
+    }
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        base.OnConfiguring(optionsBuilder);
+        optionsBuilder.ConfigureWarnings(w => w.Ignore(CoreEventId.ManyServiceProvidersCreatedWarning));
+    }
+
+    /// <summary>
+    /// Idempotently backfills required V1 fields on pre-existing MongoDB documents
+    /// so EF Core materialization never throws on missing BSON elements.
+    /// </summary>
+    public async Task EnsureMongoSchemaBackfillAsync(CancellationToken cancellationToken = default)
+    {
+        if (_mongoClient == null) return;
+
+        var db = _mongoClient.GetDatabase(_databaseName);
+
+        var services = db.GetCollection<BsonDocument>("services");
+        await services.UpdateManyAsync(
+            Builders<BsonDocument>.Filter.Or(
+                Builders<BsonDocument>.Filter.Exists("category", false),
+                Builders<BsonDocument>.Filter.Eq("category", BsonNull.Value),
+                Builders<BsonDocument>.Filter.Eq("category", "")),
+            Builders<BsonDocument>.Update.Set("category", "Hair"),
+            cancellationToken: cancellationToken);
+
+        var appts = db.GetCollection<BsonDocument>("appointments");
+        await appts.UpdateManyAsync(
+            Builders<BsonDocument>.Filter.Or(
+                Builders<BsonDocument>.Filter.Exists("payment_method", false),
+                Builders<BsonDocument>.Filter.Eq("payment_method", BsonNull.Value),
+                Builders<BsonDocument>.Filter.Eq("payment_method", "")),
+            Builders<BsonDocument>.Update.Set("payment_method", "Cash"),
+            cancellationToken: cancellationToken);
+        await appts.UpdateManyAsync(
+            Builders<BsonDocument>.Filter.Or(
+                Builders<BsonDocument>.Filter.Exists("discount_amount", false),
+                Builders<BsonDocument>.Filter.Eq("discount_amount", BsonNull.Value)),
+            Builders<BsonDocument>.Update.Set("discount_amount", new BsonDecimal128(0m)),
+            cancellationToken: cancellationToken);
+
+        var sales = db.GetCollection<BsonDocument>("product_sales");
+        await sales.UpdateManyAsync(
+            Builders<BsonDocument>.Filter.Or(
+                Builders<BsonDocument>.Filter.Exists("payment_method", false),
+                Builders<BsonDocument>.Filter.Eq("payment_method", BsonNull.Value),
+                Builders<BsonDocument>.Filter.Eq("payment_method", "")),
+            Builders<BsonDocument>.Update.Set("payment_method", "Cash"),
+            cancellationToken: cancellationToken);
+        await sales.UpdateManyAsync(
+            Builders<BsonDocument>.Filter.Or(
+                Builders<BsonDocument>.Filter.Exists("discount_amount", false),
+                Builders<BsonDocument>.Filter.Eq("discount_amount", BsonNull.Value)),
+            Builders<BsonDocument>.Update.Set("discount_amount", new BsonDecimal128(0m)),
+            cancellationToken: cancellationToken);
+        await sales.UpdateManyAsync(
+            Builders<BsonDocument>.Filter.Or(
+                Builders<BsonDocument>.Filter.Exists("is_voided", false),
+                Builders<BsonDocument>.Filter.Eq("is_voided", BsonNull.Value)),
+            Builders<BsonDocument>.Update.Set("is_voided", false),
+            cancellationToken: cancellationToken);
+
+        // Purge orphaned status histories whose appointment no longer exists & sync counters >= max(_id)
+        var existingApptIds = await appts.Find(Builders<BsonDocument>.Filter.Empty)
+            .Project(Builders<BsonDocument>.Projection.Include("_id"))
+            .ToListAsync(cancellationToken);
+        var apptIdSet = existingApptIds
+            .Where(d => d.Contains("_id") && d["_id"].IsInt32)
+            .Select(d => d["_id"].AsInt32)
+            .ToList();
+
+        var statusHistory = db.GetCollection<BsonDocument>("status_history");
+        if (apptIdSet.Count > 0)
+        {
+            await statusHistory.DeleteManyAsync(
+                Builders<BsonDocument>.Filter.Nin("appointment_id", apptIdSet),
+                cancellationToken: cancellationToken);
+        }
+
+        var counters = db.GetCollection<BsonDocument>("counters");
+        var collectionsToSync = new[]
+        {
+            "users", "roles", "user_roles", "user_claims", "role_claims",
+            "branches", "barbers", "services",
+            "working_hours", "days_off", "appointments", "status_history",
+            "products", "stock_movements", "equipment", "equipment_assignments",
+            "equipment_checks", "purchases", "purchase_items", "product_sales",
+            "product_sale_items", "daily_cash_counts"
+        };
+        foreach (var colName in collectionsToSync)
+        {
+            var col = db.GetCollection<BsonDocument>(colName);
+            var maxDoc = await col.Find(Builders<BsonDocument>.Filter.Empty)
+                .Sort(Builders<BsonDocument>.Sort.Descending("_id"))
+                .Limit(1)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (maxDoc != null && maxDoc.TryGetValue("_id", out var idVal) && idVal.IsInt32)
+            {
+                await counters.UpdateOneAsync(
+                    Builders<BsonDocument>.Filter.Eq("_id", colName),
+                    Builders<BsonDocument>.Update.Max("seq", idVal.AsInt32),
+                    new UpdateOptions { IsUpsert = true },
+                    cancellationToken);
+            }
+        }
     }
 
     public int GetNextSequenceValue(string collectionName)
@@ -257,12 +365,20 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
                 .HasMaxLength(20)
                 .IsRequired();
             entity.Property(e => e.IsActive).HasColumnName("is_active").HasDefaultValue(true);
+            entity.Property(e => e.BranchId).HasColumnName("branch_id");
             entity.Property(e => e.CreatedAt).HasColumnName("created_at");
 
             entity.HasOne(u => u.BarberProfile)
                 .WithOne(b => b.User)
                 .HasForeignKey<Barber>(b => b.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(u => u.Branch)
+                .WithMany(b => b.Users)
+                .HasForeignKey(u => u.BranchId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(u => u.BranchId);
         });
 
         builder.Entity<IdentityRole<int>>(entity => entity.ToTable("roles"));
@@ -302,10 +418,13 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.Name).HasColumnName("name").HasMaxLength(100).IsRequired();
+            entity.Property(e => e.Category).HasColumnName("category").HasMaxLength(100).HasDefaultValue("Hair").IsRequired();
             entity.Property(e => e.Description).HasColumnName("description").HasMaxLength(500);
             entity.Property(e => e.Price).HasColumnName("price").HasColumnType("numeric(10,2)").IsRequired();
             entity.Property(e => e.DurationMinutes).HasColumnName("duration_minutes").IsRequired();
             entity.Property(e => e.IsActive).HasColumnName("is_active").HasDefaultValue(true);
+
+            entity.HasIndex(e => e.Category);
         });
 
         // 4. Working Hours
@@ -370,6 +489,8 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
                 .HasMaxLength(20)
                 .IsRequired();
             entity.Property(e => e.Price).HasColumnName("price").HasColumnType("numeric(10,2)").IsRequired();
+            entity.Property(e => e.PaymentMethod).HasColumnName("payment_method").HasMaxLength(50).HasDefaultValue("Cash").IsRequired();
+            entity.Property(e => e.DiscountAmount).HasColumnName("discount_amount").HasColumnType("numeric(10,2)").HasDefaultValue(0m).IsRequired();
             entity.Property(e => e.ServiceName).HasColumnName("service_name").HasMaxLength(100).IsRequired();
             entity.Property(e => e.Notes).HasColumnName("notes").HasMaxLength(500);
             entity.Property(e => e.CreatedAt).HasColumnName("created_at").IsRequired();
@@ -466,6 +587,7 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.ProductId).HasColumnName("product_id").IsRequired();
+            entity.Property(e => e.BranchId).HasColumnName("branch_id");
             entity.Property(e => e.Type)
                 .HasColumnName("type")
                 .HasConversion(
@@ -486,12 +608,18 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
                 .HasForeignKey(e => e.ProductId)
                 .OnDelete(DeleteBehavior.Restrict);
 
+            entity.HasOne(e => e.Branch)
+                .WithMany(b => b.StockMovements)
+                .HasForeignKey(e => e.BranchId)
+                .OnDelete(DeleteBehavior.SetNull);
+
             entity.HasOne(e => e.CreatedBy)
                 .WithMany()
                 .HasForeignKey(e => e.CreatedById)
                 .OnDelete(DeleteBehavior.SetNull);
 
             entity.HasIndex(e => e.ProductId);
+            entity.HasIndex(e => new { e.ProductId, e.BranchId });
             entity.HasIndex(e => e.CreatedAt);
         });
 
@@ -523,11 +651,18 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
                 .HasMaxLength(30)
                 .IsRequired();
             entity.Property(e => e.InspectionIntervalDays).HasColumnName("inspection_interval_days").HasDefaultValue(30).IsRequired();
+            entity.Property(e => e.BranchId).HasColumnName("branch_id");
             entity.Property(e => e.Notes).HasColumnName("notes").HasMaxLength(1000);
+
+            entity.HasOne(e => e.Branch)
+                .WithMany(b => b.Equipment)
+                .HasForeignKey(e => e.BranchId)
+                .OnDelete(DeleteBehavior.SetNull);
 
             entity.HasIndex(e => e.AssetTag).IsUnique();
             entity.HasIndex(e => e.Category);
             entity.HasIndex(e => e.Status);
+            entity.HasIndex(e => e.BranchId);
         });
 
         // 11. Equipment Assignments (HW-1, SC-10, AF-9, INV-01)
@@ -599,12 +734,18 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
             entity.ToTable("purchases");
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.BranchId).HasColumnName("branch_id");
             entity.Property(e => e.SupplierName).HasColumnName("supplier_name").HasMaxLength(200).IsRequired();
             entity.Property(e => e.PurchasedAt).HasColumnName("purchased_at").IsRequired();
             entity.Property(e => e.TotalCost).HasColumnName("total_cost").HasColumnType("numeric(10,2)").IsRequired();
             entity.Property(e => e.Notes).HasColumnName("notes").HasMaxLength(1000);
             entity.Property(e => e.CreatedById).HasColumnName("created_by_id");
             entity.Property(e => e.CreatedAt).HasColumnName("created_at").IsRequired();
+
+            entity.HasOne(e => e.Branch)
+                .WithMany(b => b.Purchases)
+                .HasForeignKey(e => e.BranchId)
+                .OnDelete(DeleteBehavior.SetNull);
 
             entity.HasOne(e => e.CreatedBy)
                 .WithMany()
@@ -617,6 +758,7 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
                 .OnDelete(DeleteBehavior.Cascade);
 
             entity.HasIndex(e => e.PurchasedAt);
+            entity.HasIndex(e => e.BranchId);
         });
 
         // 14. Purchase Items (HW-2, AF-11)
@@ -646,13 +788,23 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
             entity.ToTable("product_sales");
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.BranchId).HasColumnName("branch_id");
             entity.Property(e => e.SoldAt).HasColumnName("sold_at").IsRequired();
             entity.Property(e => e.TotalAmount).HasColumnName("total_amount").HasColumnType("numeric(10,2)").IsRequired();
+            entity.Property(e => e.PaymentMethod).HasColumnName("payment_method").HasMaxLength(50).HasDefaultValue("Cash").IsRequired();
+            entity.Property(e => e.DiscountAmount).HasColumnName("discount_amount").HasColumnType("numeric(10,2)").HasDefaultValue(0m).IsRequired();
+            entity.Property(e => e.IsVoided).HasColumnName("is_voided").HasDefaultValue(false).IsRequired();
+            entity.Property(e => e.VoidReason).HasColumnName("void_reason").HasMaxLength(500);
             entity.Property(e => e.CustomerId).HasColumnName("customer_id");
             entity.Property(e => e.AppointmentId).HasColumnName("appointment_id");
             entity.Property(e => e.Notes).HasColumnName("notes").HasMaxLength(1000);
             entity.Property(e => e.RecordedById).HasColumnName("recorded_by_id");
             entity.Property(e => e.CreatedAt).HasColumnName("created_at").IsRequired();
+
+            entity.HasOne(e => e.Branch)
+                .WithMany(b => b.ProductSales)
+                .HasForeignKey(e => e.BranchId)
+                .OnDelete(DeleteBehavior.SetNull);
 
             entity.HasOne(e => e.Customer)
                 .WithMany()
@@ -676,6 +828,7 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
 
             entity.HasIndex(e => e.SoldAt);
             entity.HasIndex(e => e.CustomerId);
+            entity.HasIndex(e => e.BranchId);
         });
 
         // 16. Product Sale Items (HW-2, AF-12, INV-04)
@@ -715,6 +868,34 @@ public class BarberBookDbContext : IdentityDbContext<ApplicationUser, IdentityRo
             entity.Property(e => e.CreatedAt).HasColumnName("created_at").IsRequired();
 
             entity.HasIndex(e => e.Name);
+        });
+
+        // 18. Daily Cash Counts (V1 End-of-Day Sales Manifest reconciliation)
+        builder.Entity<DailyCashCount>(entity =>
+        {
+            entity.ToTable("daily_cash_counts");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.Date).HasColumnName("date").IsRequired();
+            entity.Property(e => e.BranchId).HasColumnName("branch_id");
+            entity.Property(e => e.ExpectedCash).HasColumnName("expected_cash").HasColumnType("numeric(10,2)").IsRequired();
+            entity.Property(e => e.ActualCashCounted).HasColumnName("actual_cash_counted").HasColumnType("numeric(10,2)").IsRequired();
+            entity.Property(e => e.Variance).HasColumnName("variance").HasColumnType("numeric(10,2)").IsRequired();
+            entity.Property(e => e.Notes).HasColumnName("notes").HasMaxLength(500);
+            entity.Property(e => e.RecordedById).HasColumnName("recorded_by_id");
+            entity.Property(e => e.RecordedAt).HasColumnName("recorded_at").IsRequired();
+
+            entity.HasOne(e => e.Branch)
+                .WithMany()
+                .HasForeignKey(e => e.BranchId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(e => e.RecordedBy)
+                .WithMany()
+                .HasForeignKey(e => e.RecordedById)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(e => new { e.Date, e.BranchId });
         });
 
         // Global MongoDB mapping conventions: table -> collection, single PK -> _id, columns -> elements

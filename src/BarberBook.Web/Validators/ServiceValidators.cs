@@ -11,6 +11,9 @@ public class CreateServiceRequestValidator : AbstractValidator<CreateServiceRequ
             .NotEmpty().WithMessage("Service name is required.")
             .MaximumLength(100).WithMessage("Service name must not exceed 100 characters.");
 
+        RuleFor(x => x.Category)
+            .MaximumLength(100).WithMessage("Category must not exceed 100 characters.");
+
         RuleFor(x => x.Description)
             .MaximumLength(500).WithMessage("Description must not exceed 500 characters.");
 
@@ -30,6 +33,9 @@ public class UpdateServiceRequestValidator : AbstractValidator<UpdateServiceRequ
         RuleFor(x => x.Name)
             .NotEmpty().WithMessage("Service name is required.")
             .MaximumLength(100).WithMessage("Service name must not exceed 100 characters.");
+
+        RuleFor(x => x.Category)
+            .MaximumLength(100).WithMessage("Category must not exceed 100 characters.");
 
         RuleFor(x => x.Description)
             .MaximumLength(500).WithMessage("Description must not exceed 500 characters.");

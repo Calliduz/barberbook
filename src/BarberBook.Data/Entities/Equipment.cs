@@ -16,6 +16,8 @@ public class Equipment
     public EquipmentCondition Condition { get; set; } = EquipmentCondition.Good;
     public EquipmentStatus Status { get; set; } = EquipmentStatus.InService;
     public int InspectionIntervalDays { get; set; } = 30;
+    public int? BranchId { get; set; }
+    public Branch? Branch { get; set; }
     public string? Notes { get; set; }
 
     public ICollection<EquipmentAssignment> Assignments { get; set; } = new List<EquipmentAssignment>();

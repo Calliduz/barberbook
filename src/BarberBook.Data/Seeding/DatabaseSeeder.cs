@@ -37,6 +37,9 @@ public static class DatabaseSeeder
             logger.LogDebug(ex, "Database schema migration skipped (provider does not use relational migrations).");
         }
 
+        // Backfill required V1 BSON elements on existing MongoDB documents before querying EF sets
+        await context.EnsureMongoSchemaBackfillAsync();
+
         // 0. Clean up transient automated test artifacts from development database
         var testUsers = await context.Users
             .Where(u => u.Email != null && (
@@ -139,7 +142,7 @@ public static class DatabaseSeeder
         }
 
         // 1. Seed Roles
-        string[] roleNames = ["Customer", "Barber", "Admin"];
+        string[] roleNames = ["Customer", "Barber", "Admin", "Owner", "Manager"];
         foreach (var roleName in roleNames)
         {
             if (!await roleManager.RoleExistsAsync(roleName))
@@ -226,6 +229,67 @@ public static class DatabaseSeeder
             branchMap[bName] = branch;
         }
 
+        // 2.6 Seed Owner & Branch Managers (V1 Roles)
+        var ownerEmail = config["Owner:Email"] ?? "owner@barberbook.local";
+        var ownerUser = await userManager.FindByEmailAsync(ownerEmail);
+        if (ownerUser == null)
+        {
+            ownerUser = new ApplicationUser
+            {
+                UserName = ownerEmail,
+                Email = ownerEmail,
+                EmailConfirmed = true,
+                FullName = "Brand Owner",
+                Role = UserRole.Owner,
+                BranchId = null,
+                IsActive = true,
+                CreatedAt = now
+            };
+            var res = await userManager.CreateAsync(ownerUser, demoPassword);
+            if (!res.Succeeded)
+            {
+                throw new Exception($"Failed to create owner user: {string.Join(", ", res.Errors.Select(e => e.Description))}");
+            }
+            await userManager.AddToRoleAsync(ownerUser, "Owner");
+        }
+
+        var managersSeed = new[]
+        {
+            (Email: "manager.manila@barberbook.local", FullName: "Manila Branch Manager", Branch: "Manila Main Branch"),
+            (Email: "manager.makati@barberbook.local", FullName: "Makati Branch Manager", Branch: "Makati Poblacion Branch")
+        };
+
+        foreach (var (mEmail, mName, mBranch) in managersSeed)
+        {
+            var mUser = await userManager.FindByEmailAsync(mEmail);
+            var targetBranchId = branchMap[mBranch].Id;
+            if (mUser == null)
+            {
+                mUser = new ApplicationUser
+                {
+                    UserName = mEmail,
+                    Email = mEmail,
+                    EmailConfirmed = true,
+                    FullName = mName,
+                    Role = UserRole.Manager,
+                    BranchId = targetBranchId,
+                    IsActive = true,
+                    CreatedAt = now
+                };
+                var res = await userManager.CreateAsync(mUser, demoPassword);
+                if (!res.Succeeded)
+                {
+                    throw new Exception($"Failed to create manager user {mEmail}: {string.Join(", ", res.Errors.Select(e => e.Description))}");
+                }
+                await userManager.AddToRoleAsync(mUser, "Manager");
+            }
+            else if (mUser.BranchId != targetBranchId)
+            {
+                mUser.BranchId = targetBranchId;
+                await context.SaveChangesAsync();
+            }
+        }
+
         // 3. Seed Barbers
         var barberData = new[]
         {
@@ -307,15 +371,16 @@ public static class DatabaseSeeder
         // 4. Seed Services
         var servicesData = new[]
         {
-            (Name: "Haircut", Price: 150.00m, Duration: 30, Description: "Standard professional haircut and styling"),
-            (Name: "Haircut + Shave", Price: 220.00m, Duration: 60, Description: "Haircut paired with hot towel straight razor shave"),
-            (Name: "Beard Trim", Price: 100.00m, Duration: 30, Description: "Precision beard shaping, edging, and conditioning"),
-            (Name: "Hair Color", Price: 500.00m, Duration: 90, Description: "Full professional hair coloring and treatment")
+            (Name: "Haircut", Category: "Hair", Price: 150.00m, Duration: 30, Description: "Traditional gentleman's cut, clipper & scissor taper, hot lather neck trim, and signature styling."),
+            (Name: "Haircut + Shave", Category: "Grooming", Price: 220.00m, Duration: 60, Description: "Haircut paired with hot towel straight razor shave"),
+            (Name: "Beard Trim", Category: "Grooming", Price: 100.00m, Duration: 30, Description: "Precision beard shaping, edging, and conditioning"),
+            (Name: "Hair Color", Category: "Color", Price: 500.00m, Duration: 90, Description: "Full professional hair coloring and treatment"),
+            (Name: "Scalp Spa & Head Massage", Category: "Spa & Massage", Price: 350.00m, Duration: 60, Description: "Rejuvenating eucalyptus scalp treatment paired with pressure-point head and shoulder massage")
         };
 
         var serviceMap = new Dictionary<string, Service>();
 
-        foreach (var (name, price, duration, desc) in servicesData)
+        foreach (var (name, category, price, duration, desc) in servicesData)
         {
             var service = await context.Services.FirstOrDefaultAsync(s => s.Name == name);
             if (service == null)
@@ -323,6 +388,7 @@ public static class DatabaseSeeder
                 service = new Service
                 {
                     Name = name,
+                    Category = category,
                     Price = price,
                     DurationMinutes = duration,
                     Description = desc,
@@ -330,6 +396,24 @@ public static class DatabaseSeeder
                 };
                 context.Services.Add(service);
                 await context.SaveChangesAsync();
+            }
+            else
+            {
+                bool serviceChanged = false;
+                if (string.IsNullOrWhiteSpace(service.Category) || service.Category == "Hair" && category != "Hair")
+                {
+                    service.Category = category;
+                    serviceChanged = true;
+                }
+                if (service.Description == "Updated description" || service.Description == "Standard professional haircut and styling")
+                {
+                    service.Description = desc;
+                    serviceChanged = true;
+                }
+                if (serviceChanged)
+                {
+                    await context.SaveChangesAsync();
+                }
             }
             serviceMap[name] = service;
         }
@@ -544,7 +628,13 @@ public static class DatabaseSeeder
             // Dynamic product retail sale for Today
             var todayNotes = "Counter walk-in retail purchase";
             var dayStartUtc = ManilaToUtc(todayYear, todayMonth, todayDay, 0, 0);
+            var manilaBranchIdForSale = branchMap["Manila Main Branch"].Id;
             var existingSale = await context.ProductSales.FirstOrDefaultAsync(s => s.Notes == todayNotes && s.SoldAt >= dayStartUtc);
+            if (existingSale != null && existingSale.BranchId == null)
+            {
+                existingSale.BranchId = manilaBranchIdForSale;
+                await context.SaveChangesAsync();
+            }
             if (existingSale == null)
             {
                 var pomade = await context.Products.FirstOrDefaultAsync(p => p.Sku == "PRD-POM-01");
@@ -555,9 +645,11 @@ public static class DatabaseSeeder
                     var soldTime = ManilaToUtc(todayYear, todayMonth, todayDay, 10, 15);
                     var sale = new ProductSale
                     {
+                        BranchId = manilaBranchIdForSale,
                         SoldAt = soldTime,
                         CreatedAt = soldTime,
                         TotalAmount = pomade.SellPrice + beardOil.SellPrice,
+                        PaymentMethod = "Cash",
                         Notes = todayNotes,
                         RecordedById = adminUser.Id
                     };
@@ -588,13 +680,17 @@ public static class DatabaseSeeder
         }
 
         // 7. Seed Products and Initial Stock Movements (HW-1, AF-10, INV-03, INV-05)
+        var manilaBranchId = branchMap["Manila Main Branch"].Id;
+        var makatiBranchId = branchMap["Makati Poblacion Branch"].Id;
+        var bgcBranchId = branchMap["BGC High Street Branch"].Id;
+
         var productsSeed = new[]
         {
-            new { Sku = "PRD-POM-01", Name = "Classic High-Shine Pomade (100g)", Category = "Styling", Unit = "pcs", SellPrice = 450.00m, CostPrice = 250.00m, ReorderLevel = 10, InitialStock = 24 },
-            new { Sku = "PRD-BOIL-02", Name = "Artisanal Cedarwood Beard Oil (50ml)", Category = "Beard Care", Unit = "btl", SellPrice = 380.00m, CostPrice = 190.00m, ReorderLevel = 8, InitialStock = 15 },
-            new { Sku = "PRD-CLAY-03", Name = "Matte Texture Clay (85g)", Category = "Styling", Unit = "pcs", SellPrice = 420.00m, CostPrice = 230.00m, ReorderLevel = 10, InitialStock = 6 }, // Low stock (6 <= 10)
-            new { Sku = "PRD-SHAV-04", Name = "Eucalyptus Hot Towel Shave Cream (150ml)", Category = "Shaving", Unit = "tub", SellPrice = 320.00m, CostPrice = 160.00m, ReorderLevel = 5, InitialStock = 18 },
-            new { Sku = "PRD-TON-05", Name = "Bay Rum Soothing Aftershave Tonic (120ml)", Category = "Aftercare", Unit = "btl", SellPrice = 390.00m, CostPrice = 210.00m, ReorderLevel = 8, InitialStock = 4 } // Low stock (4 <= 8)
+            new { Sku = "PRD-POM-01", Name = "Classic High-Shine Pomade (100g)", Category = "Styling", Unit = "pcs", SellPrice = 450.00m, CostPrice = 250.00m, ReorderLevel = 10, InitialStock = 24, MakatiStock = 8, BgcStock = 6 },
+            new { Sku = "PRD-BOIL-02", Name = "Artisanal Cedarwood Beard Oil (50ml)", Category = "Beard Care", Unit = "btl", SellPrice = 380.00m, CostPrice = 190.00m, ReorderLevel = 8, InitialStock = 15, MakatiStock = 6, BgcStock = 5 },
+            new { Sku = "PRD-CLAY-03", Name = "Matte Texture Clay (85g)", Category = "Styling", Unit = "pcs", SellPrice = 420.00m, CostPrice = 230.00m, ReorderLevel = 10, InitialStock = 6, MakatiStock = 2, BgcStock = 0 }, // Low stock
+            new { Sku = "PRD-SHAV-04", Name = "Eucalyptus Hot Towel Shave Cream (150ml)", Category = "Shaving", Unit = "tub", SellPrice = 320.00m, CostPrice = 160.00m, ReorderLevel = 5, InitialStock = 18, MakatiStock = 6, BgcStock = 4 },
+            new { Sku = "PRD-TON-05", Name = "Bay Rum Soothing Aftershave Tonic (120ml)", Category = "Aftercare", Unit = "btl", SellPrice = 390.00m, CostPrice = 210.00m, ReorderLevel = 8, InitialStock = 4, MakatiStock = 2, BgcStock = 0 } // Low stock
         };
 
         foreach (var pSeed in productsSeed)
@@ -621,6 +717,7 @@ public static class DatabaseSeeder
                     var initialMovement = new StockMovement
                     {
                         ProductId = product.Id,
+                        BranchId = manilaBranchId,
                         Type = StockMovementType.Adjustment,
                         Quantity = pSeed.InitialStock,
                         UnitAmount = product.CostPrice,
@@ -632,20 +729,71 @@ public static class DatabaseSeeder
                     await context.SaveChangesAsync();
                 }
             }
+            else
+            {
+                // Backfill BranchId on baseline seeded movements if null
+                var unbranchedMovements = await context.StockMovements
+                    .Where(sm => sm.ProductId == product.Id && sm.BranchId == null && sm.Reason == "Initial baseline inventory count")
+                    .ToListAsync();
+                if (unbranchedMovements.Any())
+                {
+                    foreach (var m in unbranchedMovements)
+                    {
+                        m.BranchId = manilaBranchId;
+                    }
+                    await context.SaveChangesAsync();
+                }
+            }
+
+            if (pSeed.MakatiStock > 0 && !await context.StockMovements.AnyAsync(sm => sm.ProductId == product.Id && sm.BranchId == makatiBranchId))
+            {
+                context.StockMovements.Add(new StockMovement
+                {
+                    ProductId = product.Id,
+                    BranchId = makatiBranchId,
+                    Type = StockMovementType.Adjustment,
+                    Quantity = pSeed.MakatiStock,
+                    UnitAmount = product.CostPrice,
+                    Reason = "Initial Makati branch stock allocation",
+                    CreatedById = adminUser.Id,
+                    CreatedAt = now
+                });
+                await context.SaveChangesAsync();
+            }
+
+            if (pSeed.BgcStock > 0 && !await context.StockMovements.AnyAsync(sm => sm.ProductId == product.Id && sm.BranchId == bgcBranchId))
+            {
+                context.StockMovements.Add(new StockMovement
+                {
+                    ProductId = product.Id,
+                    BranchId = bgcBranchId,
+                    Type = StockMovementType.Adjustment,
+                    Quantity = pSeed.BgcStock,
+                    UnitAmount = product.CostPrice,
+                    Reason = "Initial BGC branch stock allocation",
+                    CreatedById = adminUser.Id,
+                    CreatedAt = now
+                });
+                await context.SaveChangesAsync();
+            }
         }
 
         // 8. Seed Equipment (HW-1, SC-10, AF-9, AF-10)
         var equipmentSeed = new[]
         {
-            new { Tag = "EQ-001", Name = "Cordless Senior Clipper", Category = "Clippers", Brand = "Wahl 5-Star", Serial = "WHL-SN-9921", Cost = 6500.00m, Condition = EquipmentCondition.Good, Status = EquipmentStatus.InService, Interval = 30, Notes = "Primary station clipper" },
-            new { Tag = "EQ-002", Name = "Skeleton FX Trimmer", Category = "Trimmers", Brand = "BaBylissPRO", Serial = "BBL-FX-4402", Cost = 5200.00m, Condition = EquipmentCondition.Excellent, Status = EquipmentStatus.InService, Interval = 30, Notes = "Zero-gapped blade" },
-            new { Tag = "EQ-003", Name = "Master Pro Clipper", Category = "Clippers", Brand = "Andis Master", Serial = "AND-MP-1048", Cost = 7200.00m, Condition = EquipmentCondition.Fair, Status = EquipmentStatus.UnderMaintenance, Interval = 30, Notes = "Motor alignment check required" },
-            new { Tag = "EQ-004", Name = "Handcrafted Japanese Shears 6.0\"", Category = "Shears", Brand = "Kashiwa Steel", Serial = "KSH-SH-0881", Cost = 8900.00m, Condition = EquipmentCondition.Good, Status = EquipmentStatus.InService, Interval = 60, Notes = "Convex edge precision shears" },
-            new { Tag = "EQ-005", Name = "Vintage Heavy-Duty Barber Chair", Category = "Furniture", Brand = "Takara Belmont Classic", Serial = "TKB-CH-0012", Cost = 45000.00m, Condition = EquipmentCondition.Good, Status = EquipmentStatus.InService, Interval = 90, Notes = "Hydraulic pump serviced recently" }
+            new { Tag = "EQ-001", Name = "Cordless Senior Clipper", Category = "Clippers", Brand = "Wahl 5-Star", Serial = "WHL-SN-9921", Cost = 6500.00m, Condition = EquipmentCondition.Good, Status = EquipmentStatus.InService, Interval = 30, Branch = "Manila Main Branch", Notes = "Primary station clipper" },
+            new { Tag = "EQ-002", Name = "Skeleton FX Trimmer", Category = "Trimmers", Brand = "BaBylissPRO", Serial = "BBL-FX-4402", Cost = 5200.00m, Condition = EquipmentCondition.Excellent, Status = EquipmentStatus.InService, Interval = 30, Branch = "Manila Main Branch", Notes = "Zero-gapped blade" },
+            new { Tag = "EQ-003", Name = "Master Pro Clipper", Category = "Clippers", Brand = "Andis Master", Serial = "AND-MP-1048", Cost = 7200.00m, Condition = EquipmentCondition.Fair, Status = EquipmentStatus.UnderMaintenance, Interval = 30, Branch = "Manila Main Branch", Notes = "Motor alignment check required" },
+            new { Tag = "EQ-004", Name = "Handcrafted Japanese Shears 6.0\"", Category = "Shears", Brand = "Kashiwa Steel", Serial = "KSH-SH-0881", Cost = 8900.00m, Condition = EquipmentCondition.Good, Status = EquipmentStatus.InService, Interval = 60, Branch = "Makati Poblacion Branch", Notes = "Convex edge precision shears" },
+            new { Tag = "EQ-005", Name = "Vintage Heavy-Duty Barber Chair", Category = "Furniture", Brand = "Takara Belmont Classic", Serial = "TKB-CH-0012", Cost = 45000.00m, Condition = EquipmentCondition.Good, Status = EquipmentStatus.InService, Interval = 90, Branch = "Manila Main Branch", Notes = "Hydraulic pump serviced recently" },
+            new { Tag = "EQ-MNL-01", Name = "Wahl Cordless Magic Clip #1", Category = "Clippers", Brand = "Wahl 5-Star", Serial = "WHL-MC-8148", Cost = 6800.00m, Condition = EquipmentCondition.Good, Status = EquipmentStatus.InService, Interval = 30, Branch = "Manila Main Branch", Notes = "Stagger-tooth blade clipper" },
+            new { Tag = "EQ-BGC-02", Name = "BabylissPRO GoldFX Trimmer", Category = "Trimmers", Brand = "BaBylissPRO", Serial = "BBL-FX-787G", Cost = 5800.00m, Condition = EquipmentCondition.Excellent, Status = EquipmentStatus.InService, Interval = 30, Branch = "BGC High Street Branch", Notes = "Skeleton gold detail trimmer" },
+            new { Tag = "EQ-MNL-03", Name = "Andis ProFoil Lithium Shaver", Category = "Shavers", Brand = "Andis ProFoil", Serial = "AND-TS-17150", Cost = 4200.00m, Condition = EquipmentCondition.Good, Status = EquipmentStatus.InService, Interval = 30, Branch = "Manila Main Branch", Notes = "Hypoallergenic titanium foil" }
         };
 
         foreach (var eqSeed in equipmentSeed)
         {
+            var eqBranchId = branchMap[eqSeed.Branch].Id;
             var existingEq = await context.Equipment.FirstOrDefaultAsync(e => e.AssetTag == eqSeed.Tag);
             if (existingEq == null)
             {
@@ -661,9 +809,15 @@ public static class DatabaseSeeder
                     Condition = eqSeed.Condition,
                     Status = eqSeed.Status,
                     InspectionIntervalDays = eqSeed.Interval,
+                    BranchId = eqBranchId,
                     Notes = eqSeed.Notes
                 };
                 context.Equipment.Add(eq);
+                await context.SaveChangesAsync();
+            }
+            else if (existingEq.BranchId == null)
+            {
+                existingEq.BranchId = eqBranchId;
                 await context.SaveChangesAsync();
             }
         }

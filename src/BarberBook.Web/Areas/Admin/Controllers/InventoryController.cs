@@ -1,6 +1,7 @@
 using BarberBook.Data;
 using BarberBook.Data.Enums;
 using BarberBook.Web.Common;
+using BarberBook.Web.Models.Admin;
 using BarberBook.Web.Models.Inventory;
 using BarberBook.Web.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -12,12 +13,13 @@ using NodaTime.Text;
 namespace BarberBook.Web.Areas.Admin.Controllers;
 
 [Area("Admin")]
-[Authorize(Roles = "Admin")]
+[Authorize(Roles = AppRoles.Management)]
 public class InventoryController : Controller
 {
     private readonly IInventoryService _inventoryService;
     private readonly IEquipmentService _equipmentService;
     private readonly IPurchaseSaleService _purchaseSaleService;
+    private readonly IBranchScopeService _branchScopeService;
     private readonly BarberBookDbContext _dbContext;
     private readonly ILogger<InventoryController> _logger;
 
@@ -25,14 +27,26 @@ public class InventoryController : Controller
         IInventoryService inventoryService,
         IEquipmentService equipmentService,
         IPurchaseSaleService purchaseSaleService,
+        IBranchScopeService branchScopeService,
         BarberBookDbContext dbContext,
         ILogger<InventoryController> logger)
     {
         _inventoryService = inventoryService;
         _equipmentService = equipmentService;
         _purchaseSaleService = purchaseSaleService;
+        _branchScopeService = branchScopeService;
         _dbContext = dbContext;
         _logger = logger;
+    }
+
+    private async Task<List<BranchOptionDto>> LoadActiveBranchesAsync()
+    {
+        return await _dbContext.Branches
+            .AsNoTracking()
+            .Where(b => b.IsActive)
+            .OrderBy(b => b.Name)
+            .Select(b => new BranchOptionDto { Id = b.Id, Name = b.Name })
+            .ToListAsync();
     }
 
     // ==========================================
@@ -45,21 +59,27 @@ public class InventoryController : Controller
         [FromQuery] string? search = null,
         [FromQuery] string? category = null,
         [FromQuery] EquipmentStatus? status = null,
-        [FromQuery] EquipmentCondition? condition = null)
+        [FromQuery] EquipmentCondition? condition = null,
+        [FromQuery] int? branchId = null)
     {
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
+        var branches = await LoadActiveBranchesAsync();
+
         var products = await _inventoryService.GetProductsAsync(
             search: tab == "products" ? search : null,
             category: tab == "products" ? category : null,
-            includeInactive: true);
+            includeInactive: true,
+            branchId: scopedBranchId);
 
         var equipment = await _inventoryService.GetEquipmentAsync(
             search: tab == "equipment" ? search : null,
             category: tab == "equipment" ? category : null,
             status: tab == "equipment" ? status : null,
-            condition: tab == "equipment" ? condition : null);
+            condition: tab == "equipment" ? condition : null,
+            branchId: scopedBranchId);
 
         // Fetch live monitoring and active barber assignments (P16, HW-1, HW-3)
-        var monitoring = await _equipmentService.GetEquipmentMonitoringAsync();
+        var monitoring = await _equipmentService.GetEquipmentMonitoringAsync(scopedBranchId);
         var monitoringMap = monitoring.PoorCondition
             .Concat(monitoring.UnderMaintenanceOrOutOfService)
             .Concat(monitoring.OverdueForInspection)
@@ -95,9 +115,15 @@ public class InventoryController : Controller
             .OrderBy(c => c)
             .ToList();
 
-        var rawActiveBarbers = await _dbContext.Barbers
+        var barbersQuery = _dbContext.Barbers
             .AsNoTracking()
-            .Where(b => b.IsActive)
+            .Where(b => b.IsActive);
+        if (scopedBranchId.HasValue)
+        {
+            barbersQuery = barbersQuery.Where(b => b.BranchId == scopedBranchId.Value);
+        }
+
+        var rawActiveBarbers = await barbersQuery
             .OrderBy(b => b.DisplayName)
             .ToListAsync();
 
@@ -131,18 +157,30 @@ public class InventoryController : Controller
             ProductCategories = productCategories,
             EquipmentCategories = equipmentCategories,
             Barbers = activeBarbers,
-            Monitoring = monitoring
+            Monitoring = monitoring,
+            Branches = branches,
+            SelectedBranchId = scopedBranchId,
+            IsBranchLocked = User.IsBranchManager()
         };
 
         return View(model);
     }
 
     [HttpGet("admin/equipment/per-barber")]
-    public async Task<IActionResult> EquipmentPerBarber([FromQuery] int? barberId = null)
+    public async Task<IActionResult> EquipmentPerBarber([FromQuery] int? barberId = null, [FromQuery] int? branchId = null)
     {
-        var rawActiveBarbers = await _dbContext.Barbers
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
+        var branches = await LoadActiveBranchesAsync();
+
+        var barbersQuery = _dbContext.Barbers
             .AsNoTracking()
-            .Where(b => b.IsActive)
+            .Where(b => b.IsActive);
+        if (scopedBranchId.HasValue)
+        {
+            barbersQuery = barbersQuery.Where(b => b.BranchId == scopedBranchId.Value);
+        }
+
+        var rawActiveBarbers = await barbersQuery
             .OrderBy(b => b.DisplayName)
             .ToListAsync();
 
@@ -165,7 +203,9 @@ public class InventoryController : Controller
             })
             .ToList();
 
-        int selectedId = barberId ?? activeBarbers.FirstOrDefault()?.Id ?? 0;
+        int selectedId = barberId.HasValue && activeBarbers.Any(b => b.Id == barberId.Value)
+            ? barberId.Value
+            : activeBarbers.FirstOrDefault()?.Id ?? 0;
 
         var activeAssignments = selectedId > 0
             ? await _equipmentService.GetBarberAssignmentsAsync(selectedId, activeOnly: true)
@@ -177,7 +217,7 @@ public class InventoryController : Controller
                 .ToList()
             : new List<EquipmentAssignmentDto>();
 
-        var unassigned = await _equipmentService.GetUnassignedEquipmentAsync();
+        var unassigned = await _equipmentService.GetUnassignedEquipmentAsync(scopedBranchId);
 
         var model = new AdminEquipmentPerBarberViewModel
         {
@@ -185,7 +225,10 @@ public class InventoryController : Controller
             Barbers = activeBarbers,
             ActiveAssignments = activeAssignments.ToList(),
             PastAssignments = pastAssignments,
-            UnassignedEquipment = unassigned.ToList()
+            UnassignedEquipment = unassigned.ToList(),
+            Branches = branches,
+            SelectedBranchId = scopedBranchId,
+            IsBranchLocked = User.IsBranchManager()
         };
 
         return View(model);
@@ -194,17 +237,23 @@ public class InventoryController : Controller
     [HttpGet("admin/equipment/quality")]
     [HttpGet("admin/equipment/monitoring")]
     [HttpGet("admin/inventory/equipment/monitoring")]
-    public async Task<IActionResult> EquipmentQuality()
+    public async Task<IActionResult> EquipmentQuality([FromQuery] int? branchId = null)
     {
-        var monitoring = await _equipmentService.GetEquipmentMonitoringAsync();
-        var recentChecks = await _equipmentService.GetRecentChecksAsync(30);
-        var allEquipment = await _inventoryService.GetEquipmentAsync();
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
+        var branches = await LoadActiveBranchesAsync();
+
+        var monitoring = await _equipmentService.GetEquipmentMonitoringAsync(scopedBranchId);
+        var recentChecks = await _equipmentService.GetRecentChecksAsync(30, scopedBranchId);
+        var allEquipment = await _inventoryService.GetEquipmentAsync(branchId: scopedBranchId);
 
         var model = new AdminEquipmentQualityViewModel
         {
             Monitoring = monitoring,
             RecentChecks = recentChecks.ToList(),
-            AllEquipment = allEquipment.Where(e => e.Status != "retired").ToList()
+            AllEquipment = allEquipment.Where(e => e.Status != "retired").ToList(),
+            Branches = branches,
+            SelectedBranchId = scopedBranchId,
+            IsBranchLocked = User.IsBranchManager()
         };
 
         return View(model);
@@ -222,6 +271,7 @@ public class InventoryController : Controller
 
         try
         {
+            request.BranchId = await _branchScopeService.GetScopedBranchIdAsync(User, request.BranchId);
             var userId = User.GetUserId();
             await _inventoryService.CreateProductAsync(request, userId);
             TempData["Success"] = TempData["SuccessMessage"] = $"Product '{request.Name}' ({request.Sku}) created successfully.";
@@ -231,7 +281,7 @@ public class InventoryController : Controller
             TempData["Error"] = TempData["ErrorMessage"] = ex.Message;
         }
 
-        return RedirectToAction(nameof(Index), new { tab = "products" });
+        return RedirectToAction(nameof(Index), new { tab = "products", branchId = request.BranchId });
     }
 
     [HttpPost("admin/inventory/products/{id:int}/edit")]
@@ -267,8 +317,18 @@ public class InventoryController : Controller
             return RedirectToAction(nameof(Index), new { tab = "products" });
         }
 
+        if (User.IsBranchManager())
+        {
+            var assignedBranchId = await _branchScopeService.GetAssignedBranchIdAsync(User);
+            if (!assignedBranchId.HasValue || (request.BranchId.HasValue && request.BranchId.Value != assignedBranchId.Value))
+            {
+                return Forbid();
+            }
+            request.BranchId = assignedBranchId.Value;
+        }
+
         var userId = User.GetUserId();
-        var (success, error, _) = await _inventoryService.AdjustStockAsync(id, request.Quantity, request.Reason, userId);
+        var (success, error, _) = await _inventoryService.AdjustStockAsync(id, request.Quantity, request.Reason, userId, request.BranchId);
         if (!success)
         {
             TempData["Error"] = TempData["ErrorMessage"] = error ?? "Failed to adjust stock.";
@@ -278,7 +338,41 @@ public class InventoryController : Controller
             TempData["Success"] = TempData["SuccessMessage"] = $"Stock adjusted successfully ({request.Quantity:+0;-0;0}).";
         }
 
-        return RedirectToAction(nameof(Index), new { tab = "products" });
+        return RedirectToAction(nameof(Index), new { tab = "products", branchId = request.BranchId });
+    }
+
+    [HttpPost("admin/inventory/products/{id:int}/transfer")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> TransferStock(int id, [FromForm] TransferStockRequest request)
+    {
+        request.ProductId = id;
+        if (!ModelState.IsValid)
+        {
+            TempData["Error"] = TempData["ErrorMessage"] = "Select source branch, destination branch, and positive quantity.";
+            return RedirectToAction(nameof(Index), new { tab = "products" });
+        }
+
+        if (User.IsBranchManager())
+        {
+            var assignedBranchId = await _branchScopeService.GetAssignedBranchIdAsync(User);
+            if (!assignedBranchId.HasValue || request.FromBranchId != assignedBranchId.Value)
+            {
+                return Forbid();
+            }
+        }
+
+        var userId = User.GetUserId();
+        var (success, error, _) = await _inventoryService.TransferStockAsync(request, userId);
+        if (!success)
+        {
+            TempData["Error"] = TempData["ErrorMessage"] = error ?? "Failed to transfer stock.";
+        }
+        else
+        {
+            TempData["Success"] = TempData["SuccessMessage"] = $"Transferred {request.Quantity} unit(s) between branches.";
+        }
+
+        return RedirectToAction(nameof(Index), new { tab = "products", branchId = request.FromBranchId });
     }
 
     [HttpPost("admin/inventory/products/{id:int}/toggle-status")]
@@ -310,6 +404,7 @@ public class InventoryController : Controller
 
         try
         {
+            request.BranchId = await _branchScopeService.GetScopedBranchIdAsync(User, request.BranchId);
             var result = await _inventoryService.CreateEquipmentAsync(request);
             TempData["Success"] = TempData["SuccessMessage"] = $"Equipment '{result.Name}' ({result.AssetTag}) registered.";
         }
@@ -318,7 +413,7 @@ public class InventoryController : Controller
             TempData["Error"] = TempData["ErrorMessage"] = ex.Message;
         }
 
-        return RedirectToAction(nameof(Index), new { tab = "equipment" });
+        return RedirectToAction(nameof(Index), new { tab = "equipment", branchId = request.BranchId });
     }
 
     [HttpPost("admin/inventory/equipment/{id:int}/edit")]
@@ -329,6 +424,23 @@ public class InventoryController : Controller
         {
             TempData["Error"] = TempData["ErrorMessage"] = "Validation failed for equipment update.";
             return RedirectToAction(nameof(Index), new { tab = "equipment" });
+        }
+
+        var existing = await _inventoryService.GetEquipmentByIdAsync(id);
+        if (existing == null)
+        {
+            TempData["Error"] = TempData["ErrorMessage"] = "Equipment not found.";
+            return RedirectToAction(nameof(Index), new { tab = "equipment" });
+        }
+
+        if (!await _branchScopeService.CanAccessBranchAsync(User, existing.BranchId))
+        {
+            return Forbid();
+        }
+
+        if (User.IsBranchManager())
+        {
+            request.BranchId = existing.BranchId;
         }
 
         var result = await _inventoryService.UpdateEquipmentAsync(id, request);
@@ -348,6 +460,18 @@ public class InventoryController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> RetireEquipment(int id, [FromForm] string? reason)
     {
+        var existing = await _inventoryService.GetEquipmentByIdAsync(id);
+        if (existing == null)
+        {
+            TempData["Error"] = TempData["ErrorMessage"] = "Equipment not found.";
+            return RedirectToAction(nameof(Index), new { tab = "equipment" });
+        }
+
+        if (!await _branchScopeService.CanAccessBranchAsync(User, existing.BranchId))
+        {
+            return Forbid();
+        }
+
         var success = await _inventoryService.RetireEquipmentAsync(id, reason);
         if (!success)
         {
@@ -365,6 +489,12 @@ public class InventoryController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> AssignEquipment(int id, [FromForm] int barberId, [FromForm] string? notes = null)
     {
+        var existing = await _inventoryService.GetEquipmentByIdAsync(id);
+        if (existing != null && !await _branchScopeService.CanAccessBranchAsync(User, existing.BranchId))
+        {
+            return Forbid();
+        }
+
         var (success, error, _) = await _equipmentService.AssignEquipmentAsync(id, barberId, notes);
         if (!success)
         {
@@ -382,6 +512,12 @@ public class InventoryController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> ReturnEquipment(int id, [FromForm] string? notes = null)
     {
+        var existing = await _inventoryService.GetEquipmentByIdAsync(id);
+        if (existing != null && !await _branchScopeService.CanAccessBranchAsync(User, existing.BranchId))
+        {
+            return Forbid();
+        }
+
         var (success, error) = await _equipmentService.ReturnEquipmentAsync(id, notes);
         if (!success)
         {
@@ -403,6 +539,12 @@ public class InventoryController : Controller
         [FromForm] string? notes = null,
         [FromForm] string? nextCheckDue = null)
     {
+        var existing = await _inventoryService.GetEquipmentByIdAsync(id);
+        if (existing != null && !await _branchScopeService.CanAccessBranchAsync(User, existing.BranchId))
+        {
+            return Forbid();
+        }
+
         var userId = User.GetUserId();
         LocalDate? nextDue = null;
         if (!string.IsNullOrWhiteSpace(nextCheckDue) && LocalDatePattern.Iso.Parse(nextCheckDue.Trim()).TryGetValue(LocalDate.MinIsoValue, out var parsed))
@@ -424,23 +566,26 @@ public class InventoryController : Controller
     }
 
     // ==========================================
-    // 2. JSON REST API Endpoints (Admin Only)
+    // 2. JSON REST API Endpoints (Management)
     // ==========================================
 
     [HttpGet("api/admin/inventory/products")]
     public async Task<IActionResult> GetProductsApi(
         [FromQuery] string? search = null,
         [FromQuery] string? category = null,
-        [FromQuery] bool includeInactive = false)
+        [FromQuery] bool includeInactive = false,
+        [FromQuery] int? branchId = null)
     {
-        var products = await _inventoryService.GetProductsAsync(search, category, includeInactive);
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
+        var products = await _inventoryService.GetProductsAsync(search, category, includeInactive, scopedBranchId);
         return Ok(products);
     }
 
     [HttpGet("api/admin/inventory/products/{id:int}")]
-    public async Task<IActionResult> GetProductByIdApi(int id)
+    public async Task<IActionResult> GetProductByIdApi(int id, [FromQuery] int? branchId = null)
     {
-        var product = await _inventoryService.GetProductByIdAsync(id);
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
+        var product = await _inventoryService.GetProductByIdAsync(id, scopedBranchId);
         if (product == null)
         {
             return NotFound(new ApiErrorResponse("PRODUCT_NOT_FOUND", $"Product with ID {id} not found."));
@@ -458,6 +603,7 @@ public class InventoryController : Controller
 
         try
         {
+            request.BranchId = await _branchScopeService.GetScopedBranchIdAsync(User, request.BranchId);
             var userId = User.GetUserId();
             var created = await _inventoryService.CreateProductAsync(request, userId);
             return CreatedAtAction(nameof(GetProductByIdApi), new { id = created.Id }, created);
@@ -514,8 +660,18 @@ public class InventoryController : Controller
             return BadRequest(new ApiErrorResponse("VALIDATION_ERROR", "A non-zero quantity and mandatory reason are required."));
         }
 
+        if (User.IsBranchManager())
+        {
+            var assignedBranchId = await _branchScopeService.GetAssignedBranchIdAsync(User);
+            if (!assignedBranchId.HasValue || (request.BranchId.HasValue && request.BranchId.Value != assignedBranchId.Value))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN_BRANCH", "Managers can only adjust stock in their assigned branch."));
+            }
+            request.BranchId = assignedBranchId.Value;
+        }
+
         var userId = User.GetUserId();
-        var (success, error, movement) = await _inventoryService.AdjustStockAsync(id, request.Quantity, request.Reason, userId);
+        var (success, error, movement) = await _inventoryService.AdjustStockAsync(id, request.Quantity, request.Reason, userId, request.BranchId);
         if (!success)
         {
             if (error?.Contains("not found", StringComparison.OrdinalIgnoreCase) == true)
@@ -528,16 +684,58 @@ public class InventoryController : Controller
         return Ok(movement);
     }
 
-    [HttpGet("api/admin/inventory/products/{id:int}/movements")]
-    public async Task<IActionResult> GetProductMovementsApi(int id)
+    [HttpPost("api/admin/inventory/products/{id:int}/transfer")]
+    public async Task<IActionResult> TransferStockApi(int id, [FromBody] TransferStockRequest request)
     {
-        var product = await _inventoryService.GetProductByIdAsync(id);
+        if (request == null)
+        {
+            return BadRequest(new ApiErrorResponse("BAD_REQUEST", "Request body cannot be null."));
+        }
+
+        request.ProductId = id;
+        if (!ModelState.IsValid)
+        {
+            return BadRequest(new ApiErrorResponse("VALIDATION_ERROR", "Validation failed.", ModelState));
+        }
+
+        if (User.IsBranchManager())
+        {
+            var assignedBranchId = await _branchScopeService.GetAssignedBranchIdAsync(User);
+            if (!assignedBranchId.HasValue || request.FromBranchId != assignedBranchId.Value)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN_BRANCH", "Managers can only transfer stock out of their assigned branch."));
+            }
+        }
+
+        var userId = User.GetUserId();
+        var (success, error, errorCode) = await _inventoryService.TransferStockAsync(request, userId);
+        if (!success)
+        {
+            if (errorCode == "INSUFFICIENT_STOCK")
+            {
+                return StatusCode(StatusCodes.Status409Conflict, new ApiErrorResponse("INSUFFICIENT_STOCK", error ?? "Insufficient stock in source branch."));
+            }
+            if (errorCode == "PRODUCT_NOT_FOUND")
+            {
+                return NotFound(new ApiErrorResponse("PRODUCT_NOT_FOUND", error ?? "Product not found."));
+            }
+            return BadRequest(new ApiErrorResponse(errorCode ?? "TRANSFER_FAILED", error ?? "Could not transfer stock."));
+        }
+
+        return Ok(new { message = "Stock transferred successfully.", productId = id, fromBranchId = request.FromBranchId, toBranchId = request.ToBranchId, quantity = request.Quantity });
+    }
+
+    [HttpGet("api/admin/inventory/products/{id:int}/movements")]
+    public async Task<IActionResult> GetProductMovementsApi(int id, [FromQuery] int? branchId = null)
+    {
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
+        var product = await _inventoryService.GetProductByIdAsync(id, scopedBranchId);
         if (product == null)
         {
             return NotFound(new ApiErrorResponse("PRODUCT_NOT_FOUND", $"Product with ID {id} not found."));
         }
 
-        var movements = await _inventoryService.GetProductMovementsAsync(id);
+        var movements = await _inventoryService.GetProductMovementsAsync(id, scopedBranchId);
         return Ok(movements);
     }
 
@@ -546,9 +744,11 @@ public class InventoryController : Controller
         [FromQuery] string? search = null,
         [FromQuery] string? category = null,
         [FromQuery] EquipmentStatus? status = null,
-        [FromQuery] EquipmentCondition? condition = null)
+        [FromQuery] EquipmentCondition? condition = null,
+        [FromQuery] int? branchId = null)
     {
-        var items = await _inventoryService.GetEquipmentAsync(search, category, status, condition);
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
+        var items = await _inventoryService.GetEquipmentAsync(search, category, status, condition, scopedBranchId);
         return Ok(items);
     }
 
@@ -560,6 +760,12 @@ public class InventoryController : Controller
         {
             return NotFound(new ApiErrorResponse("EQUIPMENT_NOT_FOUND", $"Equipment with ID {id} not found."));
         }
+
+        if (!await _branchScopeService.CanAccessBranchAsync(User, item.BranchId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN_BRANCH", "Access denied to another branch's equipment."));
+        }
+
         return Ok(item);
     }
 
@@ -573,6 +779,7 @@ public class InventoryController : Controller
 
         try
         {
+            request.BranchId = await _branchScopeService.GetScopedBranchIdAsync(User, request.BranchId);
             var created = await _inventoryService.CreateEquipmentAsync(request);
             return CreatedAtAction(nameof(GetEquipmentByIdApi), new { id = created.Id }, created);
         }
@@ -590,6 +797,22 @@ public class InventoryController : Controller
             return BadRequest(new ApiErrorResponse("VALIDATION_ERROR", "Validation failed.", ModelState));
         }
 
+        var existing = await _inventoryService.GetEquipmentByIdAsync(id);
+        if (existing == null)
+        {
+            return NotFound(new ApiErrorResponse("EQUIPMENT_NOT_FOUND", $"Equipment with ID {id} not found."));
+        }
+
+        if (!await _branchScopeService.CanAccessBranchAsync(User, existing.BranchId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN_BRANCH", "Access denied to another branch's equipment."));
+        }
+
+        if (User.IsBranchManager())
+        {
+            request.BranchId = existing.BranchId;
+        }
+
         var updated = await _inventoryService.UpdateEquipmentAsync(id, request);
         if (updated == null)
         {
@@ -601,6 +824,17 @@ public class InventoryController : Controller
     [HttpDelete("api/admin/inventory/equipment/{id:int}")]
     public async Task<IActionResult> RetireEquipmentApi(int id, [FromBody] RetireEquipmentRequest? request = null)
     {
+        var existing = await _inventoryService.GetEquipmentByIdAsync(id);
+        if (existing == null)
+        {
+            return NotFound(new ApiErrorResponse("EQUIPMENT_NOT_FOUND", $"Equipment with ID {id} not found."));
+        }
+
+        if (!await _branchScopeService.CanAccessBranchAsync(User, existing.BranchId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN_BRANCH", "Access denied to another branch's equipment."));
+        }
+
         var success = await _inventoryService.RetireEquipmentAsync(id, request?.Reason);
         if (!success)
         {
@@ -621,6 +855,12 @@ public class InventoryController : Controller
             return BadRequest(new ApiErrorResponse("VALIDATION_ERROR", "Validation failed.", ModelState));
         }
 
+        var existing = await _inventoryService.GetEquipmentByIdAsync(id);
+        if (existing != null && !await _branchScopeService.CanAccessBranchAsync(User, existing.BranchId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN_BRANCH", "Access denied to another branch's equipment."));
+        }
+
         var (success, error, assignment) = await _equipmentService.AssignEquipmentAsync(id, request.BarberId, request.Notes);
         if (!success)
         {
@@ -637,6 +877,12 @@ public class InventoryController : Controller
     [HttpPost("api/admin/equipment/{id:int}/return")]
     public async Task<IActionResult> ReturnEquipmentApi(int id, [FromBody] ReturnEquipmentRequest? request = null)
     {
+        var existing = await _inventoryService.GetEquipmentByIdAsync(id);
+        if (existing != null && !await _branchScopeService.CanAccessBranchAsync(User, existing.BranchId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN_BRANCH", "Access denied to another branch's equipment."));
+        }
+
         var (success, error) = await _equipmentService.ReturnEquipmentAsync(id, request?.Notes);
         if (!success)
         {
@@ -655,6 +901,11 @@ public class InventoryController : Controller
             return NotFound(new ApiErrorResponse("EQUIPMENT_NOT_FOUND", $"Equipment with ID {id} not found."));
         }
 
+        if (!await _branchScopeService.CanAccessBranchAsync(User, equipment.BranchId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN_BRANCH", "Access denied to another branch's equipment."));
+        }
+
         var history = await _equipmentService.GetEquipmentAssignmentHistoryAsync(id);
         return Ok(history);
     }
@@ -665,6 +916,12 @@ public class InventoryController : Controller
         if (!ModelState.IsValid)
         {
             return BadRequest(new ApiErrorResponse("VALIDATION_ERROR", "Validation failed.", ModelState));
+        }
+
+        var existing = await _inventoryService.GetEquipmentByIdAsync(id);
+        if (existing != null && !await _branchScopeService.CanAccessBranchAsync(User, existing.BranchId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN_BRANCH", "Access denied to another branch's equipment."));
         }
 
         LocalDate? nextDue = null;
@@ -693,14 +950,20 @@ public class InventoryController : Controller
             return NotFound(new ApiErrorResponse("EQUIPMENT_NOT_FOUND", $"Equipment with ID {id} not found."));
         }
 
+        if (!await _branchScopeService.CanAccessBranchAsync(User, equipment.BranchId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN_BRANCH", "Access denied to another branch's equipment."));
+        }
+
         var checks = await _equipmentService.GetEquipmentChecksAsync(id);
         return Ok(checks);
     }
 
     [HttpGet("api/admin/equipment/monitoring")]
-    public async Task<IActionResult> GetEquipmentMonitoringApi()
+    public async Task<IActionResult> GetEquipmentMonitoringApi([FromQuery] int? branchId = null)
     {
-        var monitoring = await _equipmentService.GetEquipmentMonitoringAsync();
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
+        var monitoring = await _equipmentService.GetEquipmentMonitoringAsync(scopedBranchId);
         return Ok(monitoring);
     }
 
@@ -711,6 +974,11 @@ public class InventoryController : Controller
         if (barber == null)
         {
             return NotFound(new ApiErrorResponse("BARBER_NOT_FOUND", $"Barber with ID {barberId} not found."));
+        }
+
+        if (!await _branchScopeService.CanAccessBranchAsync(User, barber.BranchId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN_BRANCH", "Access denied to another branch's barber equipment."));
         }
 
         var assignments = await _equipmentService.GetBarberAssignmentsAsync(barberId, activeOnly: false);
@@ -724,13 +992,16 @@ public class InventoryController : Controller
     [HttpGet("admin/purchases")]
     public async Task<IActionResult> Purchases(
         [FromQuery] string? startDate = null,
-        [FromQuery] string? endDate = null)
+        [FromQuery] string? endDate = null,
+        [FromQuery] int? branchId = null)
     {
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
+        var branches = await LoadActiveBranchesAsync();
         var start = ParseLocalDate(startDate);
         var end = ParseLocalDate(endDate);
 
-        var purchases = await _purchaseSaleService.GetPurchasesAsync(start, end);
-        var activeProducts = await _inventoryService.GetProductsAsync(includeInactive: false);
+        var purchases = await _purchaseSaleService.GetPurchasesAsync(start, end, scopedBranchId);
+        var activeProducts = await _inventoryService.GetProductsAsync(includeInactive: false, branchId: scopedBranchId);
 
         var totalCost = purchases.Sum(p => p.TotalCost);
 
@@ -741,7 +1012,10 @@ public class InventoryController : Controller
             TotalPurchasedCost = totalCost,
             FormattedTotalPurchasedCost = FormattingHelpers.FormatPeso(totalCost),
             StartDate = startDate,
-            EndDate = endDate
+            EndDate = endDate,
+            Branches = branches,
+            SelectedBranchId = scopedBranchId,
+            IsBranchLocked = User.IsBranchManager()
         };
 
         return View("Purchases", model);
@@ -751,6 +1025,12 @@ public class InventoryController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> CreatePurchaseMvc([FromBody] CreatePurchaseRequest request)
     {
+        if (request == null)
+        {
+            return BadRequest(new { error = "Request body cannot be null." });
+        }
+
+        request.BranchId = await _branchScopeService.GetScopedBranchIdAsync(User, request.BranchId);
         var userId = User.GetUserId();
         var (success, error, purchase) = await _purchaseSaleService.CreatePurchaseAsync(request, userId);
         if (!success)
@@ -770,14 +1050,17 @@ public class InventoryController : Controller
     public async Task<IActionResult> ProductSales(
         [FromQuery] string? startDate = null,
         [FromQuery] string? endDate = null,
-        [FromQuery] int? productId = null)
+        [FromQuery] int? productId = null,
+        [FromQuery] int? branchId = null)
     {
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
+        var branches = await LoadActiveBranchesAsync();
         var start = ParseLocalDate(startDate);
         var end = ParseLocalDate(endDate);
 
-        var sales = await _purchaseSaleService.GetProductSalesAsync(start, end, productId);
-        var activeProducts = await _inventoryService.GetProductsAsync(includeInactive: false);
-        var perProductSummary = await _purchaseSaleService.GetProductSalesSummaryAsync(start, end);
+        var sales = await _purchaseSaleService.GetProductSalesAsync(start, end, productId, scopedBranchId);
+        var activeProducts = await _inventoryService.GetProductsAsync(includeInactive: false, branchId: scopedBranchId);
+        var perProductSummary = await _purchaseSaleService.GetProductSalesSummaryAsync(start, end, scopedBranchId);
 
         var customers = await _dbContext.Users
             .AsNoTracking()
@@ -792,7 +1075,7 @@ public class InventoryController : Controller
             })
             .ToListAsync();
 
-        var totalSales = sales.Sum(s => s.TotalAmount);
+        var totalSales = sales.Where(s => !s.IsVoided).Sum(s => s.TotalAmount);
 
         var model = new AdminProductSalesViewModel
         {
@@ -804,7 +1087,10 @@ public class InventoryController : Controller
             PerProductSummary = perProductSummary,
             FilterProductId = productId,
             StartDate = startDate,
-            EndDate = endDate
+            EndDate = endDate,
+            Branches = branches,
+            SelectedBranchId = scopedBranchId,
+            IsBranchLocked = User.IsBranchManager()
         };
 
         return View("ProductSales", model);
@@ -814,6 +1100,12 @@ public class InventoryController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> CreateProductSaleMvc([FromBody] CreateProductSaleRequest request)
     {
+        if (request == null)
+        {
+            return BadRequest(new { error = "Request body cannot be null." });
+        }
+
+        request.BranchId = await _branchScopeService.GetScopedBranchIdAsync(User, request.BranchId);
         var userId = User.GetUserId();
         var (success, error, errorCode, sale) = await _purchaseSaleService.CreateProductSaleAsync(request, userId);
         if (!success)
@@ -829,8 +1121,38 @@ public class InventoryController : Controller
         return Ok(new { success = true, saleId = sale?.Id });
     }
 
+    [HttpPost("admin/product-sales/{id:int}/void")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> VoidProductSaleMvc(int id, [FromForm] string? reason = null)
+    {
+        var existing = await _purchaseSaleService.GetProductSaleByIdAsync(id);
+        if (existing == null)
+        {
+            TempData["Error"] = TempData["ErrorMessage"] = "Product sale not found.";
+            return RedirectToAction(nameof(ProductSales));
+        }
+
+        if (!await _branchScopeService.CanAccessBranchAsync(User, existing.BranchId))
+        {
+            return Forbid();
+        }
+
+        var userId = User.GetUserId();
+        var (success, error, _, _) = await _purchaseSaleService.VoidProductSaleAsync(id, reason ?? "Voided by management", userId);
+        if (!success)
+        {
+            TempData["Error"] = TempData["ErrorMessage"] = error ?? "Could not void product sale.";
+        }
+        else
+        {
+            TempData["Success"] = TempData["SuccessMessage"] = $"Sale #{id} voided and stock restored.";
+        }
+
+        return RedirectToAction(nameof(ProductSales));
+    }
+
     // ==========================================
-    // Purchases JSON API (Admin Only) (HW-2, AF-11)
+    // Purchases JSON API (Management) (HW-2, AF-11)
     // ==========================================
 
     [HttpPost("api/admin/purchases")]
@@ -841,6 +1163,7 @@ public class InventoryController : Controller
             return BadRequest(new ApiErrorResponse("BAD_REQUEST", "Request body cannot be null."));
         }
 
+        request.BranchId = await _branchScopeService.GetScopedBranchIdAsync(User, request.BranchId);
         var userId = User.GetUserId();
         var (success, error, purchase) = await _purchaseSaleService.CreatePurchaseAsync(request, userId);
         if (!success)
@@ -854,11 +1177,13 @@ public class InventoryController : Controller
     [HttpGet("api/admin/purchases")]
     public async Task<IActionResult> GetPurchasesApi(
         [FromQuery] string? startDate = null,
-        [FromQuery] string? endDate = null)
+        [FromQuery] string? endDate = null,
+        [FromQuery] int? branchId = null)
     {
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
         var start = ParseLocalDate(startDate);
         var end = ParseLocalDate(endDate);
-        var purchases = await _purchaseSaleService.GetPurchasesAsync(start, end);
+        var purchases = await _purchaseSaleService.GetPurchasesAsync(start, end, scopedBranchId);
         return Ok(purchases);
     }
 
@@ -870,11 +1195,17 @@ public class InventoryController : Controller
         {
             return NotFound(new ApiErrorResponse("PURCHASE_NOT_FOUND", $"Purchase with ID {id} not found."));
         }
+
+        if (!await _branchScopeService.CanAccessBranchAsync(User, purchase.BranchId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN_BRANCH", "Access denied to another branch's purchase."));
+        }
+
         return Ok(purchase);
     }
 
     // ==========================================
-    // Product Sales JSON API (Admin Only) (HW-2, AF-12)
+    // Product Sales JSON API (Management) (HW-2, AF-12)
     // ==========================================
 
     [HttpPost("api/admin/product-sales")]
@@ -885,6 +1216,7 @@ public class InventoryController : Controller
             return BadRequest(new ApiErrorResponse("BAD_REQUEST", "Request body cannot be null."));
         }
 
+        request.BranchId = await _branchScopeService.GetScopedBranchIdAsync(User, request.BranchId);
         var userId = User.GetUserId();
         var (success, error, errorCode, sale) = await _purchaseSaleService.CreateProductSaleAsync(request, userId);
         if (!success)
@@ -904,11 +1236,13 @@ public class InventoryController : Controller
     public async Task<IActionResult> GetProductSalesApi(
         [FromQuery] string? startDate = null,
         [FromQuery] string? endDate = null,
-        [FromQuery] int? productId = null)
+        [FromQuery] int? productId = null,
+        [FromQuery] int? branchId = null)
     {
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
         var start = ParseLocalDate(startDate);
         var end = ParseLocalDate(endDate);
-        var sales = await _purchaseSaleService.GetProductSalesAsync(start, end, productId);
+        var sales = await _purchaseSaleService.GetProductSalesAsync(start, end, productId, scopedBranchId);
         return Ok(sales);
     }
 
@@ -920,17 +1254,49 @@ public class InventoryController : Controller
         {
             return NotFound(new ApiErrorResponse("SALE_NOT_FOUND", $"Product sale with ID {id} not found."));
         }
+
+        if (!await _branchScopeService.CanAccessBranchAsync(User, sale.BranchId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN_BRANCH", "Access denied to another branch's product sale."));
+        }
+
         return Ok(sale);
+    }
+
+    [HttpPost("api/admin/product-sales/{id:int}/void")]
+    public async Task<IActionResult> VoidProductSaleApi(int id, [FromBody] VoidProductSaleRequest? request = null)
+    {
+        var existing = await _purchaseSaleService.GetProductSaleByIdAsync(id);
+        if (existing == null)
+        {
+            return NotFound(new ApiErrorResponse("SALE_NOT_FOUND", $"Product sale with ID {id} not found."));
+        }
+
+        if (!await _branchScopeService.CanAccessBranchAsync(User, existing.BranchId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN_BRANCH", "Access denied to another branch's product sale."));
+        }
+
+        var userId = User.GetUserId();
+        var (success, error, errorCode, _) = await _purchaseSaleService.VoidProductSaleAsync(id, request?.Reason ?? "Voided via API", userId);
+        if (!success)
+        {
+            return BadRequest(new ApiErrorResponse(errorCode ?? "VOID_FAILED", error ?? "Could not void product sale."));
+        }
+
+        return Ok(new { message = "Product sale voided and stock restored.", saleId = id });
     }
 
     [HttpGet("api/admin/product-sales/summary")]
     public async Task<IActionResult> GetProductSalesSummaryApi(
         [FromQuery] string? startDate = null,
-        [FromQuery] string? endDate = null)
+        [FromQuery] string? endDate = null,
+        [FromQuery] int? branchId = null)
     {
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
         var start = ParseLocalDate(startDate);
         var end = ParseLocalDate(endDate);
-        var summary = await _purchaseSaleService.GetProductSalesSummaryAsync(start, end);
+        var summary = await _purchaseSaleService.GetProductSalesSummaryAsync(start, end, scopedBranchId);
         return Ok(summary);
     }
 

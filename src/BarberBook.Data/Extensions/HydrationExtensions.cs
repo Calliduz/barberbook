@@ -148,6 +148,11 @@ public static class HydrationExtensions
 
         var equipIds = equipList.Select(e => e.Id).ToList();
 
+        var equipBranchIds = equipList.Where(e => e.BranchId.HasValue).Select(e => e.BranchId!.Value).Distinct().ToList();
+        var equipBranches = equipBranchIds.Count > 0
+            ? await db.Branches.AsNoTracking().Where(b => equipBranchIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, ct)
+            : new Dictionary<int, Branch>();
+
         var activeAssignments = await db.EquipmentAssignments
             .AsNoTracking()
             .Where(a => equipIds.Contains(a.EquipmentId) && a.ReturnedAt == null)
@@ -183,6 +188,7 @@ public static class HydrationExtensions
 
         foreach (var e in equipList)
         {
+            if (e.BranchId.HasValue && equipBranches.TryGetValue(e.BranchId.Value, out var br)) e.Branch = br;
             if (assignmentsByEquip.TryGetValue(e.Id, out var ass)) e.Assignments = ass;
             if (checksByEquip.TryGetValue(e.Id, out var chks)) e.Checks = chks;
         }
@@ -201,6 +207,11 @@ public static class HydrationExtensions
             ? await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, ct)
             : new Dictionary<int, ApplicationUser>();
 
+        var purchaseBranchIds = list.Where(p => p.BranchId.HasValue).Select(p => p.BranchId!.Value).Distinct().ToList();
+        var purchaseBranches = purchaseBranchIds.Count > 0
+            ? await db.Branches.AsNoTracking().Where(b => purchaseBranchIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, ct)
+            : new Dictionary<int, Branch>();
+
         var purchaseIds = list.Select(p => p.Id).ToList();
         var items = await db.PurchaseItems.AsNoTracking().Where(i => purchaseIds.Contains(i.PurchaseId)).ToListAsync(ct);
 
@@ -218,6 +229,7 @@ public static class HydrationExtensions
 
         foreach (var p in list)
         {
+            if (p.BranchId.HasValue && purchaseBranches.TryGetValue(p.BranchId.Value, out var br)) p.Branch = br;
             if (p.CreatedById.HasValue && users.TryGetValue(p.CreatedById.Value, out var u)) p.CreatedBy = u;
             if (itemsByPurchase.TryGetValue(p.Id, out var pi)) p.Items = pi;
         }
@@ -244,6 +256,11 @@ public static class HydrationExtensions
             ? await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, ct)
             : new Dictionary<int, ApplicationUser>();
 
+        var saleBranchIds = list.Where(s => s.BranchId.HasValue).Select(s => s.BranchId!.Value).Distinct().ToList();
+        var saleBranches = saleBranchIds.Count > 0
+            ? await db.Branches.AsNoTracking().Where(b => saleBranchIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, ct)
+            : new Dictionary<int, Branch>();
+
         var appts = apptIds.Count > 0
             ? await db.Appointments.AsNoTracking().Where(a => apptIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, ct)
             : new Dictionary<int, Appointment>();
@@ -254,6 +271,7 @@ public static class HydrationExtensions
 
         foreach (var s in list)
         {
+            if (s.BranchId.HasValue && saleBranches.TryGetValue(s.BranchId.Value, out var br)) s.Branch = br;
             if (s.RecordedById.HasValue && users.TryGetValue(s.RecordedById.Value, out var u)) s.RecordedBy = u;
             if (s.CustomerId.HasValue && users.TryGetValue(s.CustomerId.Value, out var c)) s.Customer = c;
             if (s.AppointmentId.HasValue && appts.TryGetValue(s.AppointmentId.Value, out var a)) s.Appointment = a;

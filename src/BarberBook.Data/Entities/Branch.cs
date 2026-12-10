@@ -14,6 +14,11 @@ public class Branch
     public Instant CreatedAt { get; set; }
 
     // Navigation properties
+    public ICollection<ApplicationUser> Users { get; set; } = new List<ApplicationUser>();
     public ICollection<Barber> Barbers { get; set; } = new List<Barber>();
     public ICollection<Appointment> Appointments { get; set; } = new List<Appointment>();
+    public ICollection<Equipment> Equipment { get; set; } = new List<Equipment>();
+    public ICollection<StockMovement> StockMovements { get; set; } = new List<StockMovement>();
+    public ICollection<Purchase> Purchases { get; set; } = new List<Purchase>();
+    public ICollection<ProductSale> ProductSales { get; set; } = new List<ProductSale>();
 }

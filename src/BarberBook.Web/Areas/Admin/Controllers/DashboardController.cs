@@ -14,7 +14,7 @@ using NodaTime;
 namespace BarberBook.Web.Areas.Admin.Controllers;
 
 [Area("Admin")]
-[Authorize(Roles = "Admin")]
+[Authorize(Roles = AppRoles.Management)]
 [Route("admin")]
 public class DashboardController : Controller
 {
@@ -23,6 +23,7 @@ public class DashboardController : Controller
     private readonly IAppointmentTransitionService _transitionService;
     private readonly IEquipmentService _equipmentService;
     private readonly IInventoryService _inventoryService;
+    private readonly IBranchScopeService _branchScopeService;
     private readonly IClock _clock;
     private readonly DateTimeZone _zone;
 
@@ -32,6 +33,7 @@ public class DashboardController : Controller
         IAppointmentTransitionService transitionService,
         IEquipmentService equipmentService,
         IInventoryService inventoryService,
+        IBranchScopeService branchScopeService,
         IClock clock,
         DateTimeZone? zone = null)
     {
@@ -40,6 +42,7 @@ public class DashboardController : Controller
         _transitionService = transitionService;
         _equipmentService = equipmentService;
         _inventoryService = inventoryService;
+        _branchScopeService = branchScopeService;
         _clock = clock;
         _zone = zone ?? DateTimeZoneProviders.Tzdb["Asia/Manila"];
     }
@@ -50,8 +53,12 @@ public class DashboardController : Controller
     /// today's schedule grouped by barber, quick links, and Alerts area placeholder (P13, AF-1, OB-4).
     /// </summary>
     [HttpGet("")]
-    public async Task<IActionResult> Index()
+    public async Task<IActionResult> Index([FromQuery] int? branchId = null)
     {
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
+        var scopedBarberIds = scopedBranchId.HasValue
+            ? await _dbContext.Barbers.AsNoTracking().Where(b => b.BranchId == scopedBranchId.Value).Select(b => b.Id).ToListAsync()
+            : new List<int>();
         var localNow = _clock.GetCurrentInstant().InZone(_zone);
         var today = localNow.Date;
 
@@ -59,9 +66,16 @@ public class DashboardController : Controller
         var tomorrowStartUtc = today.PlusDays(1).AtStartOfDayInZone(_zone).ToInstant();
 
         // 1. Today's appointments query
-        var todayAppointments = await _dbContext.Appointments
+        var todayApptsQuery = _dbContext.Appointments
             .AsNoTracking()
-            .Where(a => a.StartsAt >= todayStartUtc && a.StartsAt < tomorrowStartUtc)
+            .Where(a => a.StartsAt >= todayStartUtc && a.StartsAt < tomorrowStartUtc);
+
+        if (scopedBranchId.HasValue)
+        {
+            todayApptsQuery = todayApptsQuery.Where(a => a.BranchId == scopedBranchId.Value || scopedBarberIds.Contains(a.BarberId));
+        }
+
+        var todayAppointments = await todayApptsQuery
             .OrderBy(a => a.StartsAt)
             .ToListAsync();
         await _dbContext.HydrateAppointmentsAsync(todayAppointments, includeCustomer: true, includeBarber: true, includeService: false);
@@ -77,12 +91,18 @@ public class DashboardController : Controller
         };
 
         // 2. Pending bookings needing action (latest first) across all dates
-        var totalPendingCount = await _dbContext.Appointments
-            .CountAsync(a => a.Status == AppointmentStatus.Pending);
-
-        var pendingRaw = await _dbContext.Appointments
+        var pendingBaseQuery = _dbContext.Appointments
             .AsNoTracking()
-            .Where(a => a.Status == AppointmentStatus.Pending)
+            .Where(a => a.Status == AppointmentStatus.Pending);
+
+        if (scopedBranchId.HasValue)
+        {
+            pendingBaseQuery = pendingBaseQuery.Where(a => a.BranchId == scopedBranchId.Value || scopedBarberIds.Contains(a.BarberId));
+        }
+
+        var totalPendingCount = await pendingBaseQuery.CountAsync();
+
+        var pendingRaw = await pendingBaseQuery
             .OrderByDescending(a => a.CreatedAt)
             .Take(15)
             .ToListAsync();
@@ -110,21 +130,28 @@ public class DashboardController : Controller
         }).ToList();
 
         // 3. Financial figures strictly from IReportingService (BR-07, BR-11, RP-1, RP-2)
-        var dailyReport = await _reportingService.GetDailySalesAsync(today);
-        var monthlyReport = await _reportingService.GetMonthlySalesAsync(today.Year, today.Month);
+        var dailyReport = await _reportingService.GetDailySalesAsync(today, scopedBranchId);
+        var monthlyReport = await _reportingService.GetMonthlySalesAsync(today.Year, today.Month, scopedBranchId);
 
         // 4. Entity counts
         var activeUserIds = await _dbContext.Users.AsNoTracking().Where(u => u.IsActive).Select(u => u.Id).ToListAsync();
-        var activeBarbersCount = await _dbContext.Barbers
-            .CountAsync(b => b.IsActive && activeUserIds.Contains(b.UserId));
+        var activeBarbersCount = scopedBranchId.HasValue
+            ? await _dbContext.Barbers.CountAsync(b => b.BranchId == scopedBranchId.Value && b.IsActive && activeUserIds.Contains(b.UserId))
+            : await _dbContext.Barbers.CountAsync(b => b.IsActive && activeUserIds.Contains(b.UserId));
 
         var totalCustomersCount = await _dbContext.Users
             .CountAsync(u => u.Role == UserRole.Customer);
 
         // 5. Today's appointments grouped by barber
-        var barbersRaw = await _dbContext.Barbers
+        var barbersQuery = _dbContext.Barbers
             .AsNoTracking()
-            .Where(b => b.IsActive)
+            .Where(b => b.IsActive);
+        if (scopedBranchId.HasValue)
+        {
+            barbersQuery = barbersQuery.Where(b => b.BranchId == scopedBranchId.Value);
+        }
+
+        var barbersRaw = await barbersQuery
             .OrderBy(b => b.DisplayName)
             .ToListAsync();
 
@@ -159,8 +186,16 @@ public class DashboardController : Controller
         }).ToList();
 
         // 6. Recent appointments live feed
-        var recentApptsRaw = await _dbContext.Appointments
+        var recentApptsQuery = _dbContext.Appointments
             .AsNoTracking()
+            .AsQueryable();
+
+        if (scopedBranchId.HasValue)
+        {
+            recentApptsQuery = recentApptsQuery.Where(a => a.BranchId == scopedBranchId.Value || scopedBarberIds.Contains(a.BarberId));
+        }
+
+        var recentApptsRaw = await recentApptsQuery
             .OrderByDescending(a => a.StartsAt)
             .Take(8)
             .ToListAsync();
@@ -184,7 +219,7 @@ public class DashboardController : Controller
         }).ToList();
 
         // 7. Equipment monitoring alerts (P16, HW-3, INV-02)
-        var monitoring = await _equipmentService.GetEquipmentMonitoringAsync();
+        var monitoring = await _equipmentService.GetEquipmentMonitoringAsync(scopedBranchId);
         var flaggedAlerts = monitoring.PoorCondition
             .Concat(monitoring.UnderMaintenanceOrOutOfService)
             .Concat(monitoring.OverdueForInspection)
@@ -193,25 +228,38 @@ public class DashboardController : Controller
             .ToList();
 
         // 8. Low-stock products alert (HW-1, INV-05)
-        var products = await _inventoryService.GetProductsAsync(includeInactive: false);
+        var products = await _inventoryService.GetProductsAsync(includeInactive: false, branchId: scopedBranchId);
         var lowStock = products.Where(p => p.IsLowStock).ToList();
 
-        // 9. Visual Analytics & Trends: Past 7 Days Cuts vs Products Sales (1 batched window instead of 7 sequential passes)
+        // 9. Visual Analytics & Trends: Past 7 Days Cuts vs Products Sales (batched window scoped by branch)
         var weekStartDate = today.PlusDays(-6);
         var weekStartUtc = weekStartDate.AtStartOfDayInZone(_zone).ToInstant();
 
-        var past6Appointments = await _dbContext.Appointments
+        var past6ApptsQuery = _dbContext.Appointments
             .AsNoTracking()
             .Where(a => a.Status == AppointmentStatus.Completed &&
                         a.StartsAt >= weekStartUtc &&
-                        a.StartsAt < todayStartUtc)
+                        a.StartsAt < todayStartUtc);
+
+        if (scopedBranchId.HasValue)
+        {
+            past6ApptsQuery = past6ApptsQuery.Where(a => a.BranchId == scopedBranchId.Value || scopedBarberIds.Contains(a.BarberId));
+        }
+
+        var past6Appointments = await past6ApptsQuery
             .Select(a => new { a.StartsAt, a.Price })
             .ToListAsync();
 
-        var past6ProductSales = await _dbContext.ProductSales
+        var past6SalesQuery = _dbContext.ProductSales
             .AsNoTracking()
-            .Where(s => s.SoldAt >= weekStartUtc && s.SoldAt < todayStartUtc)
-            .ToListAsync();
+            .Where(s => !s.IsVoided && s.SoldAt >= weekStartUtc && s.SoldAt < todayStartUtc);
+
+        if (scopedBranchId.HasValue)
+        {
+            past6SalesQuery = past6SalesQuery.Where(s => s.BranchId == scopedBranchId.Value);
+        }
+
+        var past6ProductSales = await past6SalesQuery.ToListAsync();
         await _dbContext.HydrateProductSalesAsync(past6ProductSales);
 
         var apptsByDate = past6Appointments
@@ -221,7 +269,7 @@ public class DashboardController : Controller
         var salesByDate = past6ProductSales
             .GroupBy(s => s.SoldAt.InZone(_zone).Date)
             .ToDictionary(g => g.Key, g => (
-                Total: g.SelectMany(s => s.Items).Sum(i => i.LineTotal),
+                Total: g.Sum(s => s.TotalAmount),
                 Qty: g.SelectMany(s => s.Items).Sum(i => i.Quantity)
             ));
 
@@ -269,7 +317,12 @@ public class DashboardController : Controller
         }
 
         // 10. Multi-Branch Operations Overview
-        var branchesRaw = await _dbContext.Branches.AsNoTracking().ToListAsync();
+        var branchesQuery = _dbContext.Branches.AsNoTracking().AsQueryable();
+        if (scopedBranchId.HasValue)
+        {
+            branchesQuery = branchesQuery.Where(br => br.Id == scopedBranchId.Value);
+        }
+        var branchesRaw = await branchesQuery.ToListAsync();
         var allBarbers = await _dbContext.Barbers.AsNoTracking().ToListAsync();
         var allCompletedAppts = await _dbContext.Appointments.AsNoTracking()
             .Where(a => a.Status == AppointmentStatus.Completed)
@@ -334,8 +387,12 @@ public class DashboardController : Controller
     /// today's service sales, this month's service sales, and today's appointments grouped by barber (P13).
     /// </summary>
     [HttpGet("/api/admin/dashboard")]
-    public async Task<IActionResult> ApiDashboard()
+    public async Task<IActionResult> ApiDashboard([FromQuery] int? branchId = null)
     {
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
+        var scopedBarberIds = scopedBranchId.HasValue
+            ? await _dbContext.Barbers.AsNoTracking().Where(b => b.BranchId == scopedBranchId.Value).Select(b => b.Id).ToListAsync()
+            : new List<int>();
         var localNow = _clock.GetCurrentInstant().InZone(_zone);
         var today = localNow.Date;
 
@@ -343,9 +400,16 @@ public class DashboardController : Controller
         var tomorrowStartUtc = today.PlusDays(1).AtStartOfDayInZone(_zone).ToInstant();
 
         // 1. Today's appointments query
-        var todayAppointments = await _dbContext.Appointments
+        var todayApptsQuery = _dbContext.Appointments
             .AsNoTracking()
-            .Where(a => a.StartsAt >= todayStartUtc && a.StartsAt < tomorrowStartUtc)
+            .Where(a => a.StartsAt >= todayStartUtc && a.StartsAt < tomorrowStartUtc);
+
+        if (scopedBranchId.HasValue)
+        {
+            todayApptsQuery = todayApptsQuery.Where(a => a.BranchId == scopedBranchId.Value || scopedBarberIds.Contains(a.BarberId));
+        }
+
+        var todayAppointments = await todayApptsQuery
             .OrderBy(a => a.StartsAt)
             .ToListAsync();
         await _dbContext.HydrateAppointmentsAsync(todayAppointments, includeCustomer: true, includeBarber: true, includeService: false);
@@ -361,12 +425,18 @@ public class DashboardController : Controller
         };
 
         // 2. Pending bookings (latest first, up to 10)
-        var totalPendingCount = await _dbContext.Appointments
-            .CountAsync(a => a.Status == AppointmentStatus.Pending);
-
-        var pendingRaw = await _dbContext.Appointments
+        var pendingBaseQuery = _dbContext.Appointments
             .AsNoTracking()
-            .Where(a => a.Status == AppointmentStatus.Pending)
+            .Where(a => a.Status == AppointmentStatus.Pending);
+
+        if (scopedBranchId.HasValue)
+        {
+            pendingBaseQuery = pendingBaseQuery.Where(a => a.BranchId == scopedBranchId.Value || scopedBarberIds.Contains(a.BarberId));
+        }
+
+        var totalPendingCount = await pendingBaseQuery.CountAsync();
+
+        var pendingRaw = await pendingBaseQuery
             .OrderByDescending(a => a.CreatedAt)
             .Take(10)
             .ToListAsync();
@@ -394,21 +464,28 @@ public class DashboardController : Controller
         }).ToList();
 
         // 3. Financial figures via IReportingService
-        var dailyReport = await _reportingService.GetDailySalesAsync(today);
-        var monthlyReport = await _reportingService.GetMonthlySalesAsync(today.Year, today.Month);
+        var dailyReport = await _reportingService.GetDailySalesAsync(today, scopedBranchId);
+        var monthlyReport = await _reportingService.GetMonthlySalesAsync(today.Year, today.Month, scopedBranchId);
 
         // 4. Entity counts
-        var activeUserIds = await _dbContext.Users.AsNoTracking().Where(u => u.IsActive).Select(u => u.Id).ToListAsync();
-        var activeBarbersCount = await _dbContext.Barbers
-            .CountAsync(b => b.IsActive && activeUserIds.Contains(b.UserId));
+        var apiActiveUserIds = await _dbContext.Users.AsNoTracking().Where(u => u.IsActive).Select(u => u.Id).ToListAsync();
+        var activeBarbersCount = scopedBranchId.HasValue
+            ? await _dbContext.Barbers.CountAsync(b => b.BranchId == scopedBranchId.Value && b.IsActive && apiActiveUserIds.Contains(b.UserId))
+            : await _dbContext.Barbers.CountAsync(b => b.IsActive && apiActiveUserIds.Contains(b.UserId));
 
         var totalCustomersCount = await _dbContext.Users
             .CountAsync(u => u.Role == UserRole.Customer);
 
         // 5. Today's appointments grouped by barber
-        var barbersRaw = await _dbContext.Barbers
+        var barbersQuery = _dbContext.Barbers
             .AsNoTracking()
-            .Where(b => b.IsActive)
+            .Where(b => b.IsActive);
+        if (scopedBranchId.HasValue)
+        {
+            barbersQuery = barbersQuery.Where(b => b.BranchId == scopedBranchId.Value);
+        }
+
+        var barbersRaw = await barbersQuery
             .OrderBy(b => b.DisplayName)
             .ToListAsync();
 
@@ -443,7 +520,7 @@ public class DashboardController : Controller
         }).ToList();
 
         // Equipment monitoring alerts (P16, HW-3, INV-02)
-        var monitoring = await _equipmentService.GetEquipmentMonitoringAsync();
+        var monitoring = await _equipmentService.GetEquipmentMonitoringAsync(scopedBranchId);
         var flaggedAlerts = monitoring.PoorCondition
             .Concat(monitoring.UnderMaintenanceOrOutOfService)
             .Concat(monitoring.OverdueForInspection)
@@ -452,7 +529,7 @@ public class DashboardController : Controller
             .ToList();
 
         // Low-stock products alert (HW-1, INV-05)
-        var products = await _inventoryService.GetProductsAsync(includeInactive: false);
+        var products = await _inventoryService.GetProductsAsync(includeInactive: false, branchId: scopedBranchId);
         var lowStock = products.Where(p => p.IsLowStock).ToList();
 
         var dto = new AdminDashboardDto
@@ -501,7 +578,13 @@ public class DashboardController : Controller
         }
 
         var adminUserId = User.GetUserId() ?? 1;
-        var actor = new TransitionActor(adminUserId, "Admin", CustomerId: null, BarberId: null);
+        var actorRole = User.IsInRole(AppRoles.Owner) ? "Owner"
+            : User.IsBranchManager() ? "Manager"
+            : "Admin";
+        var assignedBranchId = User.IsBranchManager()
+            ? await _branchScopeService.GetAssignedBranchIdAsync(User)
+            : null;
+        var actor = new TransitionActor(adminUserId, actorRole, BranchId: assignedBranchId);
 
         var result = await _transitionService.TransitionAsync(id, targetStatus, actor, note);
 

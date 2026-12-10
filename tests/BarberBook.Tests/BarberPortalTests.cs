@@ -242,9 +242,21 @@ public class BarberPortalTests : IClassFixture<WebApplicationFactory<Program>>
         var html = await getResponse.Content.ReadAsStringAsync();
         html.Should().Contain("Availability & Days Off");
 
-        // 2. Add day off
+        // 2. Add day off (ensure clean slate for targetDate first)
         var csrfToken = await GetAntiForgeryTokenAsync(barberClient, "/barber/availability");
-        var targetDate = DateTime.UtcNow.AddDays(20).ToString("yyyy-MM-dd");
+        var targetLocalDate = NodaTime.LocalDate.FromDateTime(DateTime.UtcNow.AddDays(20));
+        var targetDate = targetLocalDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+        using (var cleanScope = _factory.Services.CreateScope())
+        {
+            var db = cleanScope.ServiceProvider.GetRequiredService<BarberBookDbContext>();
+            var existing = await db.DaysOff.Where(d => d.BarberId == 1 && d.Date == targetLocalDate).ToListAsync();
+            if (existing.Any())
+            {
+                db.DaysOff.RemoveRange(existing);
+                await db.SaveChangesAsync();
+            }
+        }
         var form = new FormUrlEncodedContent(new[]
         {
             new KeyValuePair<string, string>("__RequestVerificationToken", csrfToken),
@@ -255,12 +267,17 @@ public class BarberPortalTests : IClassFixture<WebApplicationFactory<Program>>
         var postResponse = await barberClient.PostAsync("/barber/availability/days-off", form);
         postResponse.StatusCode.Should().Be(HttpStatusCode.Redirect);
 
-        // 3. Verify in DB
+        // 3. Verify in DB & clean up
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<BarberBookDbContext>();
             var dayOff = await db.DaysOff.FirstOrDefaultAsync(d => d.BarberId == 1 && d.Reason == "Personal Workshop");
             dayOff.Should().NotBeNull();
+            if (dayOff != null)
+            {
+                db.DaysOff.Remove(dayOff);
+                await db.SaveChangesAsync();
+            }
         }
     }
 

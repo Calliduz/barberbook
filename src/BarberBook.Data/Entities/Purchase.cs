@@ -5,6 +5,8 @@ namespace BarberBook.Data.Entities;
 public class Purchase
 {
     public int Id { get; set; }
+    public int? BranchId { get; set; }
+    public Branch? Branch { get; set; }
     public string SupplierName { get; set; } = string.Empty;
     public Instant PurchasedAt { get; set; }
     public decimal TotalCost { get; set; }

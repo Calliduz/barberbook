@@ -43,66 +43,75 @@
     <header class="bg-slate-900/95 backdrop-blur-md text-white shadow-xl sticky top-0 z-50 border-b border-slate-800">
         <!-- Animated Barber Pole Ribbon Divider -->
         <div class="barber-pole-divider"></div>
+        @{
+            var currentPath = Context.Request.Path.Value?.ToLowerInvariant() ?? "";
+            var isDash = currentPath == "/barber" || currentPath == "/barber/";
+            var isSchedule = currentPath.StartsWith("/barber/schedule");
+            var isAppts = currentPath.StartsWith("/barber/appointments");
+            var isAvail = currentPath.StartsWith("/barber/availability");
+            var isTx = currentPath.StartsWith("/barber/transactions");
+            var isAccount = currentPath.StartsWith("/barber/account");
+            var isEquip = currentPath.StartsWith("/barber/equipment");
+        }
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex items-center justify-between h-18 py-3 gap-2">
-                <div class="flex items-center space-x-3 xl:space-x-5">
+            <div class="flex items-center justify-between h-16 gap-4">
+                <div class="flex items-center gap-6 min-w-0">
                     <!-- Brand with Spinning Barber Pole Icon -->
-                    <a href="/barber" class="flex items-center space-x-2.5 group shrink-0">
-                        <div class="barber-pole-icon shadow-lg group-hover:scale-105 transition-transform shrink-0"></div>
+                    <a href="/barber" class="flex items-center gap-2.5 group shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-lg">
+                        <div class="barber-pole-icon shadow-lg group-hover:scale-105 transition-transform shrink-0" style="height: 22px; width: 11px;"></div>
                         <div class="flex flex-col">
-                            <span class="text-xl sm:text-2xl font-serif font-black tracking-tight text-brand-400 group-hover:text-brand-300 transition-colors">
-                                Barber<span class="text-white font-sans font-extrabold">Book</span>
+                            <span class="text-xl font-serif font-black tracking-tight text-amber-400 group-hover:text-amber-300 transition-colors leading-none">
+                                Barber<span class="text-white font-sans font-bold">Book</span>
                             </span>
-                            <span class="text-[9px] uppercase tracking-widest text-brand-400/80 font-bold -mt-1 flex items-center gap-1">
-                                <span>Barber Craftsman Portal</span>
-                                <span class="w-1.5 h-1.5 rounded-full bg-blue-400"></span>
+                            <span class="text-[9px] uppercase tracking-widest text-amber-400/80 font-bold leading-none mt-0.5 whitespace-nowrap">
+                                Barber Portal
                             </span>
                         </div>
                     </a>
 
                     <!-- Barber Navigation Links -->
-                    @{
-                        var currentPath = Context.Request.Path.Value?.ToLowerInvariant() ?? "";
-                    }
-                    <nav class="hidden xl:flex space-x-0.5 items-center whitespace-nowrap">
-                        <a href="/barber" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath == "/barber" ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
+                    <nav aria-label="Barber navigation" class="hidden lg:flex items-center gap-1 whitespace-nowrap">
+                        <a href="/barber" aria-current="@(isDash ? "page" : null)"
+                           class="px-3 py-1.5 rounded-xl text-[13px] font-semibold transition whitespace-nowrap border @(isDash ? "bg-amber-500/15 text-amber-300 border-amber-500/30 font-bold" : "text-slate-300 border-transparent hover:text-white hover:bg-slate-800/80")">
                             Dashboard
                         </a>
-                        <a href="/barber/schedule" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/schedule") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
+                        <a href="/barber/schedule" aria-current="@(isSchedule ? "page" : null)"
+                           class="px-3 py-1.5 rounded-xl text-[13px] font-semibold transition whitespace-nowrap border @(isSchedule ? "bg-amber-500/15 text-amber-300 border-amber-500/30 font-bold" : "text-slate-300 border-transparent hover:text-white hover:bg-slate-800/80")">
                             Schedule
                         </a>
-                        <a href="/barber/appointments" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/appointments") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
+                        <a href="/barber/appointments" aria-current="@(isAppts ? "page" : null)"
+                           class="px-3 py-1.5 rounded-xl text-[13px] font-semibold transition whitespace-nowrap border @(isAppts ? "bg-amber-500/15 text-amber-300 border-amber-500/30 font-bold" : "text-slate-300 border-transparent hover:text-white hover:bg-slate-800/80")">
                             Appointments
                         </a>
-                        <a href="/barber/availability" title="Availability & Days Off" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/availability") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
+                        <a href="/barber/availability" aria-current="@(isAvail ? "page" : null)"
+                           class="px-3 py-1.5 rounded-xl text-[13px] font-semibold transition whitespace-nowrap border @(isAvail ? "bg-amber-500/15 text-amber-300 border-amber-500/30 font-bold" : "text-slate-300 border-transparent hover:text-white hover:bg-slate-800/80")">
                             Availability
                         </a>
-                        <a href="/barber/transactions" title="My Transactions" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/transactions") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
+                        <a href="/barber/transactions" aria-current="@(isTx ? "page" : null)"
+                           class="px-3 py-1.5 rounded-xl text-[13px] font-semibold transition whitespace-nowrap border @(isTx ? "bg-amber-500/15 text-amber-300 border-amber-500/30 font-bold" : "text-slate-300 border-transparent hover:text-white hover:bg-slate-800/80")">
                             Transactions
                         </a>
-                        <a href="/barber/account" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/account") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
-                            Account
-                        </a>
-                        <a href="/barber/equipment" title="My Equipment" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap @(currentPath.StartsWith("/barber/equipment") ? "bg-amber-500/20 text-amber-300 border border-amber-500/40" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">
+                        <a href="/barber/equipment" aria-current="@(isEquip ? "page" : null)"
+                           class="px-3 py-1.5 rounded-xl text-[13px] font-semibold transition whitespace-nowrap border @(isEquip ? "bg-amber-500/15 text-amber-300 border-amber-500/30 font-bold" : "text-slate-300 border-transparent hover:text-white hover:bg-slate-800/80")">
                             Equipment
                         </a>
                     </nav>
                 </div>
 
-                <div class="flex items-center space-x-1.5 sm:space-x-2 shrink-0">
+                <div class="flex items-center gap-2 shrink-0">
                     <!-- Global Command Palette Search Button -->
                     <button type="button" onclick="openCommandPalette()"
-                            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700/60 transition"
+                            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700/60 transition whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                             title="Search pages and bookings (Ctrl+K or /)"
                             aria-label="Search pages and bookings">
-                        <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" /></svg>
-                        <span class="hidden 2xl:inline">Quick Jump</span>
-                        <kbd class="hidden md:inline-block px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-400 border border-slate-700">Ctrl K</kbd>
+                        <svg class="w-3.5 h-3.5 text-amber-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" /></svg>
+                        <span class="hidden 2xl:inline">Search</span>
+                        <kbd class="hidden xl:inline-block px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-400 border border-slate-700 whitespace-nowrap">Ctrl K</kbd>
                     </button>
 
                     <!-- Dark Mode Toggle Button -->
                     <button type="button" onclick="toggleDarkMode()"
-                            class="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700/60 transition"
+                            class="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700/60 transition shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                             title="Toggle Light / Dark Mode"
                             aria-label="Toggle Light or Dark Mode">
                         <!-- Sun Icon (shown in dark mode) -->
@@ -116,34 +125,47 @@
                     </button>
 
                     <partial name="_LoginPartial" />
+
+                    <!-- Mobile Menu Hamburger Button -->
+                    <button type="button" id="barber-mobile-menu-toggle" onclick="toggleBarberMobileMenu()"
+                            class="lg:hidden inline-flex items-center justify-center p-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500 transition"
+                            aria-label="Toggle navigation menu" aria-expanded="false">
+                        <svg id="barber-hamburger-icon" class="w-6 h-6 block" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" /></svg>
+                        <svg id="barber-close-icon" class="w-6 h-6 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                    </button>
                 </div>
             </div>
         </div>
 
-        <!-- Sub-nav on medium screens -->
-        <div class="xl:hidden bg-slate-950/90 border-t border-slate-800 px-4 py-2 overflow-x-auto flex gap-2">
-            <a href="/barber" class="px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap @(currentPath == "/barber" ? "bg-amber-500/20 text-amber-300 font-bold" : "text-slate-300 hover:text-white")">Dashboard</a>
-            <a href="/barber/schedule" class="px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap @(currentPath.StartsWith("/barber/schedule") ? "bg-amber-500/20 text-amber-300 font-bold" : "text-slate-300 hover:text-white")">Schedule</a>
-            <a href="/barber/appointments" class="px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap @(currentPath.StartsWith("/barber/appointments") ? "bg-amber-500/20 text-amber-300 font-bold" : "text-slate-300 hover:text-white")">Appointments</a>
-            <a href="/barber/availability" class="px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap @(currentPath.StartsWith("/barber/availability") ? "bg-amber-500/20 text-amber-300 font-bold" : "text-slate-300 hover:text-white")">Availability</a>
-            <a href="/barber/transactions" class="px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap @(currentPath.StartsWith("/barber/transactions") ? "bg-amber-500/20 text-amber-300 font-bold" : "text-slate-300 hover:text-white")">Transactions</a>
-            <a href="/barber/account" class="px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap @(currentPath.StartsWith("/barber/account") ? "bg-amber-500/20 text-amber-300 font-bold" : "text-slate-300 hover:text-white")">Account</a>
-            <a href="/barber/equipment" class="px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap @(currentPath.StartsWith("/barber/equipment") ? "bg-amber-500/20 text-amber-300 font-bold" : "text-slate-300 hover:text-white")">Equipment</a>
-            <form action="/logout" method="post" class="inline m-0" data-no-double-submit="true">
-                @Html.AntiForgeryToken()
-                <button type="submit"
-                        data-confirm="Are you sure you want to sign out of Barber Portal?"
-                        data-confirm-title="Sign Out"
-                        data-confirm-button="Sign Out"
-                        data-confirm-destructive="true"
-                        class="px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap text-rose-400 hover:text-rose-300 hover:bg-slate-900 transition flex items-center gap-1">
-                    <svg class="w-3.5 h-3.5 text-rose-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75" /></svg>
-                    <span>Sign Out</span>
-                </button>
-            </form>
+        <!-- Mobile Drawer Menu -->
+        <div id="barber-mobile-menu" class="hidden lg:hidden bg-slate-950/95 border-t border-slate-800 px-4 pt-3 pb-5 space-y-1 backdrop-blur-md">
+            <a href="/barber" aria-current="@(isDash ? "page" : null)" class="block px-3.5 py-2.5 rounded-xl text-sm font-semibold transition @(isDash ? "text-amber-300 font-bold bg-slate-900" : "text-slate-300 hover:text-white hover:bg-slate-900")">Dashboard</a>
+            <a href="/barber/schedule" aria-current="@(isSchedule ? "page" : null)" class="block px-3.5 py-2.5 rounded-xl text-sm font-semibold transition @(isSchedule ? "text-amber-300 font-bold bg-slate-900" : "text-slate-300 hover:text-white hover:bg-slate-900")">My Schedule</a>
+            <a href="/barber/appointments" aria-current="@(isAppts ? "page" : null)" class="block px-3.5 py-2.5 rounded-xl text-sm font-semibold transition @(isAppts ? "text-amber-300 font-bold bg-slate-900" : "text-slate-300 hover:text-white hover:bg-slate-900")">Appointments</a>
+            <a href="/barber/availability" aria-current="@(isAvail ? "page" : null)" class="block px-3.5 py-2.5 rounded-xl text-sm font-semibold transition @(isAvail ? "text-amber-300 font-bold bg-slate-900" : "text-slate-300 hover:text-white hover:bg-slate-900")">Availability &amp; Days Off</a>
+            <a href="/barber/transactions" aria-current="@(isTx ? "page" : null)" class="block px-3.5 py-2.5 rounded-xl text-sm font-semibold transition @(isTx ? "text-amber-300 font-bold bg-slate-900" : "text-slate-300 hover:text-white hover:bg-slate-900")">My Transactions</a>
+            <a href="/barber/equipment" aria-current="@(isEquip ? "page" : null)" class="block px-3.5 py-2.5 rounded-xl text-sm font-semibold transition @(isEquip ? "text-amber-300 font-bold bg-slate-900" : "text-slate-300 hover:text-white hover:bg-slate-900")">My Equipment</a>
+            <a href="/barber/account" aria-current="@(isAccount ? "page" : null)" class="block px-3.5 py-2.5 rounded-xl text-sm font-semibold transition @(isAccount ? "text-amber-300 font-bold bg-slate-900" : "text-slate-300 hover:text-white hover:bg-slate-900")">Account &amp; Security</a>
         </div>
     </header>
 
+    <script>
+        function toggleBarberMobileMenu() {
+            const menu = document.getElementById('barber-mobile-menu');
+            const btn = document.getElementById('barber-mobile-menu-toggle');
+            const hamburger = document.getElementById('barber-hamburger-icon');
+            const close = document.getElementById('barber-close-icon');
+            if (!menu || !btn) return;
+
+            const isExpanded = btn.getAttribute('aria-expanded') === 'true';
+            btn.setAttribute('aria-expanded', String(!isExpanded));
+            menu.classList.toggle('hidden', isExpanded);
+            if (hamburger && close) {
+                hamburger.classList.toggle('hidden', !isExpanded);
+                close.classList.toggle('hidden', isExpanded);
+            }
+        }
+    </script>
     <main id="main-content" class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
         @RenderBody()
     </main>

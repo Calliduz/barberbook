@@ -56,11 +56,11 @@ Every statement carries a source tag so nothing invented is mistaken for the pap
 | **Name** | BarberBook |
 | **Type** | Web-based application |
 | **Title** | Barber Shop ~~Appointment~~ Management System **[H]** (printed title: "Barber Shop Appointment Management System") |
-| **Users** | Three roles: **Customer**, **Barber**, **Admin** **[P]** |
-| **Interfaces** | (1) customer-facing booking portal, (2) barber portal for one's own schedule and appointments, (3) admin management dashboard **[P]** |
-| **Core idea** | Centralize all scheduling so availability is always accurate and up to date for customers, barbers and the shop administrator; generate sales automatically from completed appointments **[P]** |
+| **Users** | Five roles (V1 aligned): **Customer**, **Barber**, **Manager** (branch-scoped), **Admin** (brand-wide), **Owner** (brand-wide) **[P]**/**[A]** |
+| **Interfaces** | (1) customer-facing booking portal, (2) barber portal for one's own schedule and appointments, (3) admin/management dashboard **[P]** |
+| **Core idea** | Centralize all scheduling so availability is always accurate and up to date for customers, barbers and the shop management team; generate sales automatically from completed appointments **[P]** |
 | **Adviser additions** | Equipment per barber and inventory management · product sales (buy and sell) · equipment quality monitoring **[H]** |
-| **Hard boundaries** | No online payment gateway · not a full accounting/POS system · single shop or small chain · barbers cannot self-register · SMS/email are optional extras **[P]** |
+| **Hard boundaries** | No online payment gateway · not a full accounting/POS system · single-brand multi-branch (no multi-tenant franchise `TenantId`) · barbers cannot self-register · SMS/email are optional extras **[P]**/**[A]** |
 | **Currency and time** | Philippine peso (₱) and 12-hour times such as "9:00 AM" **[P]** (sample reports); shop time zone Asia/Manila **[A]** |
 
 **Summary.** Barber shops that book by phone, text or walk-in suffer double bookings, long waits and scattered records. BarberBook lets customers browse services and barbers, check real-time availability and book online; gives barbers their own account to manage schedule, availability, days off and appointment status; and gives administrators a dashboard to manage appointments, services and prices, barber accounts and schedules, and customer records, and to read daily and monthly sales and transaction records computed automatically from completed appointments. The handwritten additions extend the system from appointments only to whole-shop management: equipment assigned per barber, inventory, product sales (buying stock and selling products) and equipment quality monitoring.
@@ -149,7 +149,7 @@ To design and develop BarberBook, a web-based Barber Shop Appointment Management
 |---|---|---|
 | LM-1 | No online payment gateway; payments are assumed to be settled in-shop unless a future enhancement adds one | No card or e-wallet code, no payment SDKs |
 | LM-2 | Sales and transaction records come from completed appointments and listed service prices; not a full accounting or POS system | Reports are read-only views over appointment data (plus lightweight product sales per HW-2) |
-| LM-3 | Designed for a single barber shop or a small chain; not a multi-tenant, multi-branch franchise platform | One shop; no tenant or branch model |
+| LM-3 | Designed for a single barber shop brand operating one or more branches; not a multi-tenant franchise platform | Single-brand `BranchId` scoping across barbers, appointments, stock, transfers, equipment, purchases and sales; no `TenantId` multi-tenant model |
 | LM-4 | Barbers cannot register themselves; admins create barber accounts; barbers can only access their own schedule, appointments and transactions | No barber sign-up route; every barber query is scoped to the logged-in barber |
 | LM-5 | SMS or email notifications are optional enhancements, not core | No notification code in the core build |
 | LM-6 | Depends on administrators and barbers keeping schedules updated; does not detect real-world availability outside the system | No automatic availability detection |
@@ -167,7 +167,9 @@ Shop owners/administrators (less manual work; decisions backed by appointment hi
 |---|---|---|---|
 | Customer | Customer-facing booking portal | Self-registers | Own profile, own appointments and history; public browsing |
 | Barber | Barber portal | **Created by the admin** (LM-4) | Only own schedule, appointments and transactions (plus own equipment, AS-04) |
-| Admin | Admin management dashboard | Seeded **[A]** | Everything |
+| Manager | Management dashboard (branch-scoped) | Created by Owner / Admin | Assigned branch's appointments, barbers, schedules, inventory, equipment, purchases/sales and reports (no Branch CRUD, Manager CRUD or consolidated branch comparison) |
+| Admin | Management dashboard (brand-wide) | Seeded **[A]** | Everything across all branches |
+| Owner | Management dashboard (brand-wide) | Seeded **[A]** | Everything across all branches including consolidated branch comparison |
 
 ### 6.2 Customer features **[P]**
 
@@ -218,24 +220,26 @@ Shop owners/administrators (less manual work; decisions backed by appointment hi
 
 ### 6.6 Permission matrix **[A]** (derived from §6.1–§6.5)
 
-| Capability | Customer | Barber | Admin |
-|---|:--:|:--:|:--:|
-| Register | ✔ | ✘ | ✘ |
-| Log in | ✔ | ✔ | ✔ |
-| Browse services, barbers, schedules | ✔ | ✔ | ✔ |
-| Book an appointment | ✔ own | ✘ | ✘ |
-| Reschedule an appointment | ✔ own | ✘ | ✘ |
-| Cancel an appointment | ✔ own | ✔ own appointments | ✔ any |
-| Confirm / reject / complete | ✘ | ✔ own appointments | ✔ any |
-| View appointment history | ✔ own | ✔ own | ✔ all |
-| Manage barber accounts, services, prices | ✘ | ✘ | ✔ |
-| Manage barber schedules | ✘ | ✔ own availability and days off | ✔ all |
-| Manage customers | ✘ (own profile only) | ✘ | ✔ |
-| Daily and monthly sales, customer transactions | ✘ | ✘ | ✔ |
-| Barber transactions | ✘ | ✔ own | ✔ all |
-| Equipment: manage and assign | ✘ | ✘ | ✔ |
-| Equipment: view and log checks | ✘ | ✔ own assigned | ✔ all |
-| Inventory, purchases, product sales | ✘ | ✘ | ✔ |
+| Capability | Customer | Barber | Manager (branch) | Admin / Owner |
+|---|:--:|:--:|:--:|:--:|
+| Register | ✔ | ✘ | ✘ | ✘ |
+| Log in | ✔ | ✔ | ✔ | ✔ |
+| Browse services, barbers, schedules | ✔ | ✔ | ✔ | ✔ |
+| Book an appointment | ✔ own | ✘ | ✘ | ✘ |
+| Reschedule an appointment | ✔ own | ✘ | ✘ | ✘ |
+| Cancel an appointment | ✔ own | ✔ own appointments | ✔ branch | ✔ any |
+| Confirm / reject / complete | ✘ | ✔ own appointments | ✔ branch | ✔ any |
+| View appointment history | ✔ own | ✔ own | ✔ branch | ✔ all |
+| Manage barber accounts, services, prices | ✘ | ✘ | ✔ branch barbers | ✔ |
+| Manage branches & branch managers | ✘ | ✘ | ✘ | ✔ |
+| Manage barber schedules | ✘ | ✔ own availability and days off | ✔ branch | ✔ all |
+| Manage customers | ✘ (own profile only) | ✘ | ✔ | ✔ |
+| Daily/monthly/manifest/inventory/equipment reports | ✘ | ✘ | ✔ branch | ✔ all |
+| Consolidated branch comparison report | ✘ | ✘ | ✘ | ✔ |
+| Barber transactions | ✘ | ✔ own | ✔ branch | ✔ all |
+| Equipment: manage and assign | ✘ | ✘ | ✔ branch | ✔ |
+| Equipment: view and log checks | ✘ | ✔ own assigned | ✔ branch | ✔ all |
+| Inventory, transfers, purchases, product sales | ✘ | ✘ | ✔ branch | ✔ |
 
 ---
 
@@ -250,6 +254,10 @@ Sales and transactions are generated automatically from appointments marked **co
 | RP-2 | **Monthly Sales** | Total sales for the month, day-by-day totals, sales per service and per barber | Sum of the daily sales for the month |
 | RP-3 | **Customer Transactions** | Each customer's transaction history: date, service availed, barber, amount; viewable per customer | Completed appointments of each customer |
 | RP-4 | **Barber Transactions** | Each barber's transaction history: date, customer served, service performed, amount, with the barber's total sales | Completed appointments of each barber |
+| RP-5 | **End-of-Day Sales Manifest (V1)** | Service & product revenue, payment method breakdown, discounts, voided sales, per-staff totals and manual cash drawer reconciliation (`DailyCashCount`) | Completed appointments + non-voided product sales + recorded cash count |
+| RP-6 | **Inventory Movement & Low-Stock Report (V1)** | Branch-scoped or consolidated stock on hand, low-stock count, cost/retail valuation and audited movement/transfer ledger | `Product` + `StockMovement` (including `Transfer`) |
+| RP-7 | **Equipment Status & Maintenance Report (V1)** | Equipment counts by status/condition, flagged/overdue alerts and recent inspection log per branch | `Equipment` + `EquipmentCheck` + active `EquipmentAssignment` |
+| RP-8 | **Branch Comparison Report (V1)** | Owner/Admin-only consolidated comparison across branches (completed bookings, service revenue, product revenue, grand total, active barbers, low stock, flagged equipment) | Aggregated per active `Branch` |
 
 ### 7.2 Calculation rules **[A]** (make the paper's formulas precise)
 - Only `completed` appointments count (BR-07). Pending, confirmed, rejected and cancelled never do.
@@ -369,11 +377,11 @@ Every change writes a row to `status_history` (who, from, to, when, optional not
 
 | ID | Rule | Source |
 |---|---|---|
-| BR-01 | Exactly three roles exist: customer, barber, admin. Customers self-register; barber accounts are created only by an admin; admin accounts are seeded. | [P] LM-4 · [A] seeding |
-| BR-02 | Authorization is enforced on the server for every route. A barber reads and writes only their own schedule, appointments and transactions (and equipment, AS-04). A customer reads and writes only their own data. | [P] LM-4 |
+| BR-01 | Roles exist for Customer, Barber, Manager (branch-scoped), Admin and Owner (brand-wide). Customers self-register; barber and manager accounts are created only by brand-wide management; admin and owner accounts are seeded. | [P] LM-4 · [A] V1 alignment |
+| BR-02 | Authorization is enforced on the server for every route. A barber reads and writes only their own schedule, appointments and transactions (and equipment, AS-04). A customer reads and writes only their own data. A manager is scoped to their assigned `BranchId`. | [P] LM-4 · [A] V1 alignment |
 | BR-03 | **No double booking.** A booking is accepted only if the slot lies inside the barber's working hours, is not on a day off, is in the future, and does not overlap another `pending`, `confirmed` or `completed` appointment of the same barber. Enforced in application logic **and** by a database constraint, inside a transaction. | [P] PS-2, OB-2 · [A] mechanics |
 | BR-04 | Availability is computed live from working hours, days off and existing appointments (no cached slot lists), so customers always see real-time availability. | [P] OB-2 |
-| BR-05 | Slots start on a 30-minute grid. An appointment occupies `service.duration_minutes` from its start. Default durations: Haircut 30, Haircut + Shave 60, Beard Trim 30, Hair Color 90 (admin-editable). | [A] — grid inferred from the sample times 9:00, 10:00, 11:30, 1:00, 2:30, 4:00 |
+| BR-05 | Slots start on a 30-minute grid. An appointment occupies `service.duration_minutes` from its start. Services are grouped under V1 categories (`Hair`, `Grooming`, `Color`, `Spa & Massage`). Default durations: Haircut 30, Haircut + Shave 60, Beard Trim 30, Hair Color 90, Scalp Spa & Head Massage 60 (admin-editable). | [A] — grid inferred from the sample times 9:00, 10:00, 11:30, 1:00, 2:30, 4:00 |
 | BR-06 | Status changes follow §9; invalid transitions are rejected; every change is logged. | [P] statuses · [A] rules |
 | BR-07 | Only `completed` appointments count toward sales and transactions. | [P] §6.4 |
 | BR-08 | An appointment stores `price` and `service_name` at booking time; reports use these snapshots. | [A] |
@@ -542,7 +550,7 @@ Run against the seed data in §7.3 unless noted.
 | T-12 | Customer Transactions for Juan Dela Cruz | 3 rows (Sep 14, Aug 30, Aug 16) · Total Spent ₱520.00 | RP-3 |
 | T-13 | Barber Transactions for Ramon (admin view and Ramon's own view) | Own completed appointments with total sales; another barber's rows never appear in Ramon's own view | RP-4, BF-5 |
 | T-14 | Pending, confirmed, cancelled and rejected appointments exist on 2026-09-14 | None of them changes any total | BR-07 |
-| T-15 | Inspect the code base | No payment-gateway code, no SMS/email sending, no barber sign-up route, no branch or tenant model | LM-1, LM-3, LM-4, LM-5 |
+| T-15 | Inspect the code base | No payment-gateway code, no SMS/email sending, no barber sign-up route, no multi-tenant (`TenantId`) model | LM-1, LM-3, LM-4, LM-5 |
 | T-16 | Admin assigns equipment to a barber, then reassigns it | One active assignment at a time; history kept; the barber sees only their own equipment | HW-1, INV-01, INV-07 |
 | T-17 | An inspection records `poor`; another item passes its due date | Both are flagged on the equipment quality view and the admin dashboard | HW-3, INV-02 |
 | T-18 | Purchase 10 units; sell 3; try to sell 20 | Stock goes 10 → 7; the 20-unit sale is refused; low-stock alert at or below the reorder level | HW-2, INV-03 – INV-05 |
@@ -623,7 +631,7 @@ Run against the seed data in §7.3 unless noted.
 ## 18. Appendix
 
 ### Appendix A — Out of scope for the core build
-Online payments · SMS/email notifications · email-based password recovery · loyalty programs (the paper's future enhancements, EO-7) · multi-branch or multi-tenant support (LM-3) · full accounting, tax, receipts or barcode POS (LM-2) · barber self-registration (LM-4).
+Online payments · SMS/email notifications · email-based password recovery · loyalty programs (the paper's future enhancements, EO-7) · multi-tenant franchise (`TenantId`) support (LM-3) · full accounting, tax, receipts or barcode POS (LM-2) · barber self-registration (LM-4).
 
 ### Appendix B — Suggested amendments to the paper
 To keep the printed proposal consistent with the handwritten additions:

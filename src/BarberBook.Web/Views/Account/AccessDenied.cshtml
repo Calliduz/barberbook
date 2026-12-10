@@ -4,7 +4,7 @@
 @{
     ViewData["Title"] = "Access Restricted";
     var returnUrl = Context.Request.Query["ReturnUrl"].ToString();
-    var isAdmin = User.IsInRole("Admin");
+    var isAdmin = User.IsManagement();
     var isBarber = User.IsInRole("Barber");
     var isCustomer = User.IsInRole("Customer");
 }

@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using BarberBook.Data.Enums;
+using BarberBook.Web.Models.Admin;
 
 namespace BarberBook.Web.Models.Inventory;
 
@@ -125,6 +126,12 @@ public class EquipmentMonitoringItemDto
     [JsonPropertyName("serial_no")]
     public string? SerialNo { get; set; }
 
+    [JsonPropertyName("branch_id")]
+    public int? BranchId { get; set; }
+
+    [JsonPropertyName("branch_name")]
+    public string? BranchName { get; set; }
+
     [JsonPropertyName("condition")]
     public string Condition { get; set; } = string.Empty;
 
@@ -184,6 +191,9 @@ public class AdminEquipmentPerBarberViewModel
     public List<EquipmentAssignmentDto> ActiveAssignments { get; set; } = new();
     public List<EquipmentAssignmentDto> PastAssignments { get; set; } = new();
     public List<EquipmentDto> UnassignedEquipment { get; set; } = new();
+    public List<BranchOptionDto> Branches { get; set; } = new();
+    public int? SelectedBranchId { get; set; }
+    public bool IsBranchLocked { get; set; }
 }
 
 public class BarberEquipmentSelectionItem
@@ -199,5 +209,8 @@ public class AdminEquipmentQualityViewModel
     public EquipmentMonitoringResponse Monitoring { get; set; } = new();
     public List<EquipmentCheckDto> RecentChecks { get; set; } = new();
     public List<EquipmentDto> AllEquipment { get; set; } = new();
+    public List<BranchOptionDto> Branches { get; set; } = new();
+    public int? SelectedBranchId { get; set; }
+    public bool IsBranchLocked { get; set; }
 }
 

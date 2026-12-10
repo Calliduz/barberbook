@@ -102,6 +102,7 @@ public class PurchaseSaleService : IPurchaseSaleService
 
             var purchase = new Purchase
             {
+                BranchId = request.BranchId,
                 SupplierName = request.SupplierName.Trim(),
                 PurchasedAt = purchasedAt,
                 TotalCost = totalCost,
@@ -120,6 +121,7 @@ public class PurchaseSaleService : IPurchaseSaleService
                 var sm = new StockMovement
                 {
                     ProductId = item.ProductId,
+                    BranchId = request.BranchId,
                     Type = StockMovementType.Purchase,
                     Quantity = item.Quantity,
                     UnitAmount = item.UnitCost,
@@ -151,11 +153,16 @@ public class PurchaseSaleService : IPurchaseSaleService
     }
 
     public async Task<IReadOnlyList<PurchaseDto>> GetPurchasesAsync(
-        LocalDate? startDate = null, LocalDate? endDate = null, CancellationToken ct = default)
+        LocalDate? startDate = null, LocalDate? endDate = null, int? branchId = null, CancellationToken ct = default)
     {
         var query = _dbContext.Purchases
             .AsNoTracking()
             .AsQueryable();
+
+        if (branchId.HasValue)
+        {
+            query = query.Where(p => p.BranchId == branchId.Value);
+        }
 
         if (startDate.HasValue)
         {
@@ -204,6 +211,20 @@ public class PurchaseSaleService : IPurchaseSaleService
             return (false, "At least one item is required in a product sale.", "EMPTY_ITEMS", null);
         }
 
+        var effectiveBranchId = request.BranchId;
+        if (!effectiveBranchId.HasValue && request.AppointmentId.HasValue)
+        {
+            var linkedAppt = await _dbContext.Appointments
+                .AsNoTracking()
+                .FirstOrDefaultAsync(a => a.Id == request.AppointmentId.Value, ct);
+            if (linkedAppt != null)
+            {
+                effectiveBranchId = linkedAppt.BranchId
+                    ?? (await _dbContext.Barbers.AsNoTracking()
+                        .FirstOrDefaultAsync(b => b.Id == linkedAppt.BarberId, ct))?.BranchId;
+            }
+        }
+
         var distinctProductIds = request.Items.Select(i => i.ProductId).Distinct().OrderBy(id => id).ToList();
 
         var now = _clock.GetCurrentInstant();
@@ -241,7 +262,7 @@ public class PurchaseSaleService : IPurchaseSaleService
                 .GroupBy(i => i.ProductId)
                 .ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
 
-            // Verify stock for each product
+            // Verify stock for each product (branch-scoped when effectiveBranchId is specified)
             foreach (var kvp in requestedPerProduct)
             {
                 var pid = kvp.Key;
@@ -254,8 +275,12 @@ public class PurchaseSaleService : IPurchaseSaleService
                     return (false, $"Quantity for product '{product.Name}' must be greater than zero.", "INVALID_QUANTITY", null);
                 }
 
-                var stockMovements = await _dbContext.StockMovements
-                    .Where(sm => sm.ProductId == pid)
+                var stockQuery = _dbContext.StockMovements.Where(sm => sm.ProductId == pid);
+                if (effectiveBranchId.HasValue)
+                {
+                    stockQuery = stockQuery.Where(sm => sm.BranchId == effectiveBranchId.Value);
+                }
+                var stockMovements = await stockQuery
                     .Select(sm => sm.Quantity)
                     .ToListAsync(ct);
                 var currentStock = stockMovements.Sum();
@@ -269,7 +294,7 @@ public class PurchaseSaleService : IPurchaseSaleService
             }
 
             // Build sale items with snapshot prices (INV-04: price snapshot unaffected by later edits)
-            decimal totalAmount = 0;
+            decimal grossAmount = 0;
             var saleItems = new List<ProductSaleItem>();
 
             foreach (var item in request.Items)
@@ -277,7 +302,7 @@ public class PurchaseSaleService : IPurchaseSaleService
                 var product = productsDict[item.ProductId];
                 var unitPriceSnapshot = product.SellPrice;
                 var lineTotal = item.Quantity * unitPriceSnapshot;
-                totalAmount += lineTotal;
+                grossAmount += lineTotal;
 
                 saleItems.Add(new ProductSaleItem
                 {
@@ -289,10 +314,18 @@ public class PurchaseSaleService : IPurchaseSaleService
                 });
             }
 
+            var discountAmount = Math.Max(0m, request.DiscountAmount);
+            if (discountAmount > grossAmount) discountAmount = grossAmount;
+            var totalAmount = grossAmount - discountAmount;
+            var paymentMethod = string.IsNullOrWhiteSpace(request.PaymentMethod) ? "Cash" : request.PaymentMethod.Trim();
+
             var sale = new ProductSale
             {
+                BranchId = effectiveBranchId,
                 SoldAt = soldAt,
                 TotalAmount = totalAmount,
+                PaymentMethod = paymentMethod,
+                DiscountAmount = discountAmount,
                 CustomerId = request.CustomerId,
                 AppointmentId = request.AppointmentId,
                 Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim(),
@@ -310,6 +343,7 @@ public class PurchaseSaleService : IPurchaseSaleService
                 var sm = new StockMovement
                 {
                     ProductId = item.ProductId,
+                    BranchId = effectiveBranchId,
                     Type = StockMovementType.Sale,
                     Quantity = -item.Quantity,
                     UnitAmount = item.UnitPrice,
@@ -340,12 +374,90 @@ public class PurchaseSaleService : IPurchaseSaleService
         }
     }
 
+    public async Task<(bool Success, string? Error, string? ErrorCode, ProductSaleDto? Sale)> VoidProductSaleAsync(
+        int saleId, string reason, int? userId, CancellationToken ct = default)
+    {
+        await _inventoryLock.WaitAsync(ct);
+        IDbContextTransaction? transaction = null;
+        if (_dbContext.Database.IsRelational())
+        {
+            transaction = await _dbContext.Database.BeginTransactionAsync(ct);
+        }
+
+        try
+        {
+            var sale = await _dbContext.ProductSales
+                .FirstOrDefaultAsync(s => s.Id == saleId, ct);
+
+            if (sale == null)
+            {
+                if (transaction != null) await transaction.RollbackAsync(ct);
+                return (false, "Product sale not found.", "NOT_FOUND", null);
+            }
+
+            if (sale.IsVoided)
+            {
+                if (transaction != null) await transaction.RollbackAsync(ct);
+                return (false, "Product sale is already voided.", "ALREADY_VOIDED", null);
+            }
+
+            var saleItems = await _dbContext.ProductSaleItems
+                .AsNoTracking()
+                .Where(i => i.ProductSaleId == sale.Id)
+                .ToListAsync(ct);
+
+            var now = _clock.GetCurrentInstant();
+            var cleanReason = string.IsNullOrWhiteSpace(reason) ? "Voided by management" : reason.Trim();
+
+            sale.IsVoided = true;
+            sale.VoidReason = cleanReason;
+
+            foreach (var item in saleItems)
+            {
+                _dbContext.StockMovements.Add(new StockMovement
+                {
+                    ProductId = item.ProductId,
+                    BranchId = sale.BranchId,
+                    Type = StockMovementType.Adjustment,
+                    Quantity = item.Quantity,
+                    UnitAmount = item.UnitPrice,
+                    RefType = "product_sale_void",
+                    RefId = sale.Id,
+                    Reason = $"Voided Sale #PS-{sale.Id:D5}: {cleanReason}",
+                    CreatedById = userId,
+                    CreatedAt = now
+                });
+            }
+
+            await _dbContext.SaveChangesAsync(ct);
+            if (transaction != null) await transaction.CommitAsync(ct);
+
+            var dto = await GetProductSaleByIdAsync(sale.Id, ct);
+            return (true, null, null, dto);
+        }
+        catch (Exception ex)
+        {
+            if (transaction != null) await transaction.RollbackAsync(ct);
+            return (false, $"Failed to void product sale: {ex.Message}", "SERVER_ERROR", null);
+        }
+        finally
+        {
+            if (transaction != null) await transaction.DisposeAsync();
+            _inventoryLock.Release();
+        }
+    }
+
     public async Task<IReadOnlyList<ProductSaleDto>> GetProductSalesAsync(
-        LocalDate? startDate = null, LocalDate? endDate = null, int? productId = null, CancellationToken ct = default)
+        LocalDate? startDate = null, LocalDate? endDate = null, int? productId = null, int? branchId = null, CancellationToken ct = default)
     {
         var query = _dbContext.ProductSales
             .AsNoTracking()
             .AsQueryable();
+
+        if (branchId.HasValue)
+        {
+            query = query.Where(s => s.BranchId == branchId.Value);
+        }
 
         if (startDate.HasValue)
         {
@@ -394,9 +506,16 @@ public class PurchaseSaleService : IPurchaseSaleService
     }
 
     public async Task<List<ProductSalesSummaryItemDto>> GetProductSalesSummaryAsync(
-        LocalDate? startDate = null, LocalDate? endDate = null, CancellationToken ct = default)
+        LocalDate? startDate = null, LocalDate? endDate = null, int? branchId = null, CancellationToken ct = default)
     {
-        var salesQuery = _dbContext.ProductSales.AsNoTracking();
+        var salesQuery = _dbContext.ProductSales
+            .AsNoTracking()
+            .Where(s => !s.IsVoided);
+
+        if (branchId.HasValue)
+        {
+            salesQuery = salesQuery.Where(s => s.BranchId == branchId.Value);
+        }
         if (startDate.HasValue)
         {
             var startUtc = startDate.Value.AtStartOfDayInZone(_zone).ToInstant();
@@ -450,6 +569,8 @@ public class PurchaseSaleService : IPurchaseSaleService
         return new PurchaseDto
         {
             Id = p.Id,
+            BranchId = p.BranchId,
+            BranchName = p.Branch?.Name,
             SupplierName = p.SupplierName,
             PurchasedAt = zoned.ToString("yyyy-MM-dd h:mm tt", CultureInfo.InvariantCulture),
             TotalCost = p.TotalCost,
@@ -478,9 +599,15 @@ public class PurchaseSaleService : IPurchaseSaleService
         return new ProductSaleDto
         {
             Id = s.Id,
+            BranchId = s.BranchId,
+            BranchName = s.Branch?.Name,
             SoldAt = zoned.ToString("yyyy-MM-dd h:mm tt", CultureInfo.InvariantCulture),
             TotalAmount = s.TotalAmount,
             FormattedTotalAmount = FormattingHelpers.FormatPeso(s.TotalAmount),
+            PaymentMethod = s.PaymentMethod,
+            DiscountAmount = s.DiscountAmount,
+            IsVoided = s.IsVoided,
+            VoidReason = s.VoidReason,
             CustomerId = s.CustomerId,
             CustomerName = s.Customer?.FullName,
             AppointmentId = s.AppointmentId,

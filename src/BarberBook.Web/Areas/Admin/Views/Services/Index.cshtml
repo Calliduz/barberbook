@@ -96,14 +96,22 @@
                     </svg>
                 </div>
             </div>
-            <div class="flex items-center gap-2 w-full sm:w-auto">
+            <div class="flex items-center gap-2 w-full sm:w-auto flex-wrap">
+                <label for="categoryFilter" class="text-xs font-bold text-slate-600 dark:text-slate-400 whitespace-nowrap uppercase tracking-wider">Category:</label>
+                <select id="categoryFilter" name="category" onchange="this.form.submit()" class="filter-control text-xs dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100">
+                    <option value="">All Categories</option>
+                    @foreach (var cat in Model.Categories)
+                    {
+                        <option value="@cat" selected="@(string.Equals(Model.CategoryFilter, cat, StringComparison.OrdinalIgnoreCase))">@cat</option>
+                    }
+                </select>
                 <label for="statusFilter" class="text-xs font-bold text-slate-600 dark:text-slate-400 whitespace-nowrap uppercase tracking-wider">Status:</label>
                 <select id="statusFilter" name="status" onchange="this.form.submit()" class="filter-control text-xs dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100">
                     <option value="all" selected="@(Model.StatusFilter == "all")">All Statuses</option>
                     <option value="active" selected="@(Model.StatusFilter == "active")">Active Only</option>
                     <option value="inactive" selected="@(Model.StatusFilter == "inactive")">Inactive Only</option>
                 </select>
-                @if (!string.IsNullOrEmpty(Model.SearchQuery) || Model.StatusFilter != "all")
+                @if (!string.IsNullOrEmpty(Model.SearchQuery) || Model.StatusFilter != "all" || !string.IsNullOrEmpty(Model.CategoryFilter))
                 {
                     <a href="/admin/services" class="h-[38px] px-3 rounded-lg text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 border border-slate-200 dark:border-slate-700 active:scale-95 transition flex items-center whitespace-nowrap">
                         Reset
@@ -121,6 +129,7 @@
                 <thead class="bg-slate-50 dark:bg-slate-850 text-slate-600 dark:text-slate-400 font-semibold border-b border-slate-200 dark:border-slate-800">
                     <tr>
                         <th class="py-3.5 pl-6 pr-3">Service Name</th>
+                        <th class="px-3 py-3.5">Category</th>
                         <th class="px-3 py-3.5">Description</th>
                         <th class="px-3 py-3.5">Duration</th>
                         <th class="px-3 py-3.5">Price</th>
@@ -133,7 +142,7 @@
                     @if (!Model.Items.Any())
                     {
                         <tr>
-                            <td colspan="7" class="py-12 text-center text-slate-400">
+                            <td colspan="8" class="py-12 text-center text-slate-400">
                                 No services found matching the criteria.
                             </td>
                         </tr>
@@ -143,6 +152,11 @@
                         <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/60 transition">
                             <td class="py-4 pl-6 pr-3 font-semibold text-slate-900 dark:text-slate-100">
                                 @service.Name
+                            </td>
+                            <td class="px-3 py-4">
+                                <span class="inline-flex items-center rounded-md bg-amber-50 dark:bg-amber-950/40 px-2.5 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
+                                    @service.Category
+                                </span>
                             </td>
                             <td class="px-3 py-4 text-slate-500 dark:text-slate-400">
                                 <span class="cell-truncate-lg block" title="@service.Description">@(string.IsNullOrWhiteSpace(service.Description) ? "-" : service.Description)</span>
@@ -179,10 +193,11 @@
                                     <button type="button"
                                             data-id="@service.Id"
                                             data-name="@service.Name"
+                                            data-category="@service.Category"
                                             data-description="@(service.Description ?? "")"
                                             data-price="@service.Price"
                                             data-duration="@service.DurationMinutes"
-                                            onclick="openEditFromEl(this)" class="inline-flex items-center h-7 px-2.5 rounded-lg text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800/60 transition active:scale-95 shadow-2xs">
+                                            onclick="openEditModalFromBtn(this)" class="inline-flex items-center h-7 px-2.5 rounded-lg text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800/60 transition active:scale-95 shadow-2xs">
                                         Edit
                                     </button>
                                     <button type="button"
@@ -213,8 +228,9 @@
                 <div class="p-4 space-y-3 hover:bg-amber-50/20 dark:hover:bg-slate-800/40 transition">
                     <div class="flex items-start justify-between gap-2">
                         <div>
-                            <div class="flex items-center gap-2">
+                            <div class="flex items-center gap-2 flex-wrap">
                                 <h3 class="font-bold text-slate-900 dark:text-slate-100 text-base">@service.Name</h3>
+                                <span class="inline-flex items-center rounded-md bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">@service.Category</span>
                                 @if (service.IsActive)
                                 {
                                     <span class="inline-flex items-center rounded-full bg-emerald-50 dark:bg-emerald-950/50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
@@ -254,10 +270,11 @@
                         <button type="button"
                                 data-id="@service.Id"
                                 data-name="@service.Name"
+                                data-category="@service.Category"
                                 data-description="@(service.Description ?? "")"
                                 data-price="@service.Price"
                                 data-duration="@service.DurationMinutes"
-                                onclick="openEditFromEl(this)"
+                                onclick="openEditModalFromBtn(this)"
                                 class="flex-1 py-2 px-3 rounded-xl text-xs font-bold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-750 shadow-2xs transition active:scale-95 text-center">
                             Edit Service
                         </button>
@@ -323,9 +340,20 @@
         </div>
         <form method="post" action="/admin/services" class="modal-body space-y-4">
             @Html.AntiForgeryToken()
-            <div>
-                <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">Service Name *</label>
-                <input type="text" name="Name" required class="modal-input mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:ring-1 focus:ring-amber-500" placeholder="e.g. Skin Fade" />
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="min-w-0">
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">Service Name *</label>
+                    <input type="text" name="Name" required class="modal-input mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:ring-1 focus:ring-amber-500" placeholder="e.g. Skin Fade" />
+                </div>
+                <div class="min-w-0">
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">Category *</label>
+                    <select name="Category" required class="modal-input mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:ring-1 focus:ring-amber-500">
+                        <option value="Hair">Hair</option>
+                        <option value="Grooming">Grooming</option>
+                        <option value="Color">Color</option>
+                        <option value="Spa & Massage">Spa &amp; Massage</option>
+                    </select>
+                </div>
             </div>
             <div>
                 <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">Description</label>
@@ -371,9 +399,20 @@
         </div>
         <form id="editServiceForm" method="post" action="" class="modal-body space-y-4">
             @Html.AntiForgeryToken()
-            <div>
-                <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">Service Name *</label>
-                <input type="text" id="editName" name="Name" required placeholder="e.g. Skin Fade" class="modal-input mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:ring-1 focus:ring-amber-500" />
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="min-w-0">
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">Service Name *</label>
+                    <input type="text" id="editName" name="Name" required placeholder="e.g. Skin Fade" class="modal-input mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:ring-1 focus:ring-amber-500" />
+                </div>
+                <div class="min-w-0">
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">Category *</label>
+                    <select id="editCategory" name="Category" required class="modal-input mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:ring-1 focus:ring-amber-500">
+                        <option value="Hair">Hair</option>
+                        <option value="Grooming">Grooming</option>
+                        <option value="Color">Color</option>
+                        <option value="Spa & Massage">Spa &amp; Massage</option>
+                    </select>
+                </div>
             </div>
             <div>
                 <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">Description</label>
@@ -414,13 +453,14 @@
         }
     }
 
-    function openEditFromEl(btn) {
+    function openEditModalFromBtn(btn) {
         openEditModal(
             parseInt(btn.dataset.id, 10),
             btn.dataset.name || '',
             btn.dataset.description || '',
             btn.dataset.price || '',
-            btn.dataset.duration || ''
+            btn.dataset.duration || '',
+            btn.dataset.category || 'Hair'
         );
     }
 
@@ -432,10 +472,11 @@
         );
     }
 
-    function openEditModal(id, name, description, price, durationMinutes) {
+    function openEditModal(id, name, description, price, durationMinutes, category) {
         document.getElementById('editServiceForm').action = '/admin/services/' + id + '/edit';
-        document.getElementById('editName').value = name;
-        document.getElementById('editDescription').value = description;
+        document.getElementById('editName').value = name || '';
+        document.getElementById('editCategory').value = category || 'Hair';
+        document.getElementById('editDescription').value = description || '';
         document.getElementById('editPrice').value = price;
         document.getElementById('editDurationMinutes').value = durationMinutes;
         const modal = document.getElementById('editModal');

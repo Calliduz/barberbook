@@ -121,10 +121,12 @@ builder.Services.ConfigureApplicationCookie(options =>
     };
 });
 
-// 3. Authorization Policies (Roles: Customer, Barber, Admin)
+// 3. Authorization Policies (Roles: Customer, Barber, Manager, Admin, Owner)
 builder.Services.AddAuthorization(options =>
 {
-    options.AddPolicy("RequireAdminRole", policy => policy.RequireRole("Admin"));
+    options.AddPolicy("RequireAdminRole", policy => policy.RequireRole("Admin", "Owner"));
+    options.AddPolicy("RequireOwnerRole", policy => policy.RequireRole("Owner", "Admin"));
+    options.AddPolicy("RequireManagementRole", policy => policy.RequireRole("Owner", "Admin", "Manager"));
     options.AddPolicy("RequireBarberRole", policy => policy.RequireRole("Barber"));
     options.AddPolicy("RequireCustomerRole", policy => policy.RequireRole("Customer"));
 });
@@ -134,6 +136,7 @@ builder.Services.AddSingleton<IClock>(SystemClock.Instance);
 builder.Services.AddSingleton<DateTimeZone>(DateTimeZoneProviders.Tzdb["Asia/Manila"]);
 
 // 5. Application Services
+builder.Services.AddScoped<IBranchScopeService, BranchScopeService>();
 builder.Services.AddScoped<IAvailabilityService, AvailabilityService>();
 builder.Services.AddScoped<IAppointmentTransitionService, AppointmentTransitionService>();
 builder.Services.AddScoped<IReportingService, ReportingService>();

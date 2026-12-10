@@ -26,7 +26,7 @@
     <!-- Custom BarberBook Styles & Rotating Barber Pole Animations -->
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>
-<body class="flex flex-col min-h-full text-slate-800 antialiased font-sans selection:bg-brand-500 selection:text-white bg-[#FBF7EE] dark:bg-[#090e17] dark:text-slate-100">
+<body class="flex flex-col min-h-full text-slate-800 antialiased font-sans selection:bg-amber-500 selection:text-white bg-[#FBF7EE] dark:bg-[#090e17] dark:text-slate-100">
     <!-- Accessible Skip to Main Content Link -->
     <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 z-[9999] px-4 py-2 bg-amber-500 text-slate-950 font-bold rounded-lg shadow-xl ring-2 ring-slate-900 focus:outline-none transition">
         Skip to main content
@@ -46,52 +46,51 @@
             bool isMyAppts = currentPath.StartsWith("/my-appointments");
             bool isProfile = currentPath.StartsWith("/profile");
         }
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex items-center justify-between h-18 py-3 gap-2">
-                <div class="flex items-center space-x-3 xl:space-x-5 min-w-0">
+        <div class="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16 gap-1.5 sm:gap-2">
+                <div class="flex items-center gap-2 sm:gap-4 xl:gap-8 min-w-0">
                     <!-- Brand with Spinning Barber Pole Icon -->
-                    <a href="/" class="flex items-center space-x-2 sm:space-x-3 group shrink-0">
+                    <a href="/" class="flex items-center gap-2.5 group shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-lg">
                         <div class="barber-pole-icon shadow-lg group-hover:scale-105 transition-transform shrink-0"></div>
                         <div class="flex flex-col">
-                            <span class="text-xl sm:text-2xl font-serif font-black tracking-tight text-brand-400 group-hover:text-brand-300 transition-colors">
+                            <span class="text-xl sm:text-2xl font-serif font-black tracking-tight text-amber-400 group-hover:text-amber-300 transition-colors leading-none">
                                 Barber<span class="text-white font-sans font-extrabold">Book</span>
                             </span>
-                            <span class="hidden sm:inline text-[9px] uppercase tracking-widest text-brand-400/80 font-bold -mt-1">Classic Craft &bull; Manila</span>
+                            <span class="hidden sm:inline text-[9px] uppercase tracking-widest text-amber-400/80 font-bold mt-0.5">Classic Craft &bull; Manila</span>
                         </div>
                     </a>
 
-                    <!-- Navigation Links -->
-                    <nav class="hidden lg:flex space-x-0.5 xl:space-x-1 items-center whitespace-nowrap">
-                        <a href="/" class="px-2 xl:px-3 py-1.5 rounded-xl text-xs xl:text-[13px] font-semibold transition whitespace-nowrap @(isHome ? "bg-amber-500/15 text-amber-300 border border-amber-500/30" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">Home</a>
-                        <a href="/services" class="px-2 xl:px-3 py-1.5 rounded-xl text-xs xl:text-[13px] font-semibold transition whitespace-nowrap @(isServices ? "bg-amber-500/15 text-amber-300 border border-amber-500/30" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">Services</a>
-                        <a href="/products" title="Grooming Products" class="px-2 xl:px-3 py-1.5 rounded-xl text-xs xl:text-[13px] font-semibold transition whitespace-nowrap @(isProducts ? "bg-amber-500/15 text-amber-300 border border-amber-500/30" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">Products</a>
-                        <a href="/barbers" title="Master Barbers" class="px-2 xl:px-3 py-1.5 rounded-xl text-xs xl:text-[13px] font-semibold transition whitespace-nowrap @(isBarbers ? "bg-amber-500/15 text-amber-300 border border-amber-500/30" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">Barbers</a>
-                        <a href="/branches" class="px-2 xl:px-3 py-1.5 rounded-xl text-xs xl:text-[13px] font-semibold transition whitespace-nowrap @(isBranches ? "bg-amber-500/15 text-amber-300 border border-amber-500/30" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">Branches</a>
-                        <a href="/book" class="ml-1 inline-flex items-center px-3 py-1.5 rounded-xl text-xs xl:text-[13px] font-bold bg-brand-500 text-slate-950 shadow-md hover:bg-brand-400 transition transform hover:-translate-y-0.5 whitespace-nowrap">
-                            Book Appointment
-                        </a>
+                    <!-- Primary Navigation Links -->
+                    <nav aria-label="Main navigation" class="hidden lg:flex items-center gap-4 xl:gap-6 whitespace-nowrap">
+                        <a href="/" aria-current="@(isHome ? "page" : null)" class="text-sm font-semibold transition py-1 border-b-2 @(isHome ? "text-amber-400 border-amber-400" : "text-slate-300 border-transparent hover:text-white")">Home</a>
+                        <a href="/services" aria-current="@(isServices ? "page" : null)" class="text-sm font-semibold transition py-1 border-b-2 @(isServices ? "text-amber-400 border-amber-400" : "text-slate-300 border-transparent hover:text-white")">Services</a>
+                        <a href="/products" aria-current="@(isProducts ? "page" : null)" class="text-sm font-semibold transition py-1 border-b-2 @(isProducts ? "text-amber-400 border-amber-400" : "text-slate-300 border-transparent hover:text-white")">Products</a>
+                        <a href="/barbers" aria-current="@(isBarbers ? "page" : null)" class="text-sm font-semibold transition py-1 border-b-2 @(isBarbers ? "text-amber-400 border-amber-400" : "text-slate-300 border-transparent hover:text-white")">Barbers</a>
+                        <a href="/branches" aria-current="@(isBranches ? "page" : null)" class="text-sm font-semibold transition py-1 border-b-2 @(isBranches ? "text-amber-400 border-amber-400" : "text-slate-300 border-transparent hover:text-white")">Branches</a>
                         @if (User.Identity?.IsAuthenticated == true && User.IsInRole("Customer"))
                         {
-                            <a href="/my-appointments" class="px-2 xl:px-3 py-1.5 rounded-xl text-xs xl:text-[13px] font-semibold transition whitespace-nowrap @(isMyAppts ? "bg-amber-500/15 text-amber-300 border border-amber-500/30" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">My Appointments</a>
-                            <a href="/profile" class="px-2 xl:px-3 py-1.5 rounded-xl text-xs xl:text-[13px] font-semibold transition whitespace-nowrap @(isProfile ? "bg-amber-500/15 text-amber-300 border border-amber-500/30" : "text-slate-300 hover:text-white hover:bg-slate-800/80")">Profile</a>
+                            <a href="/my-appointments" aria-current="@(isMyAppts ? "page" : null)" class="text-sm font-semibold transition py-1 border-b-2 @(isMyAppts ? "text-amber-400 border-amber-400" : "text-slate-300 border-transparent hover:text-white")">My Appointments</a>
                         }
                     </nav>
                 </div>
 
-                <div class="flex items-center space-x-1.5 sm:space-x-2 shrink-0">
-                    <!-- Global Command Palette Search Button -->
-                    <button type="button" onclick="openCommandPalette()"
-                            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700/60 transition"
-                            title="Search pages and bookings (Ctrl+K or /)"
-                            aria-label="Search pages and bookings">
-                        <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" /></svg>
-                        <span class="hidden 2xl:inline">Search</span>
-                        <kbd class="hidden sm:inline-block px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-400 border border-slate-700">Ctrl K</kbd>
-                    </button>
+                <div class="flex items-center gap-1 sm:gap-2 shrink-0">
+                    <!-- Staff/Admin Only Command Palette Shortcut -->
+                    @if (User.Identity?.IsAuthenticated == true && (User.IsManagement() || User.IsInRole("Barber")))
+                    {
+                        <button type="button" onclick="openCommandPalette()"
+                                class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700/60 active:scale-95 transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
+                                title="Search staff directory (Ctrl+K or /)"
+                                aria-label="Search pages and bookings">
+                            <svg class="w-3.5 h-3.5 text-amber-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" /></svg>
+                            <span class="hidden 2xl:inline">Search</span>
+                            <kbd class="hidden xl:inline-block px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-400 border border-slate-700 whitespace-nowrap">Ctrl K</kbd>
+                        </button>
+                    }
 
                     <!-- Dark Mode Toggle Button -->
                     <button type="button" onclick="toggleDarkMode()"
-                            class="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700/60 transition"
+                            class="p-1.5 sm:p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700/60 transition"
                             title="Toggle Light / Dark Mode"
                             aria-label="Toggle Light or Dark Mode">
                         <!-- Sun Icon (shown in dark mode) -->
@@ -106,9 +105,15 @@
 
                     <partial name="_LoginPartial" />
 
+                    <!-- Single Primary Header CTA -->
+                    <a href="/book" aria-current="@(isBooking ? "page" : null)"
+                       class="hidden sm:inline-flex items-center px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 text-slate-950 shadow-sm hover:bg-amber-400 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 transition-colors whitespace-nowrap">
+                        Book Appointment
+                    </a>
+
                     <!-- Mobile Menu Hamburger Button -->
                     <button type="button" id="customer-mobile-menu-toggle" onclick="toggleCustomerMobileMenu()"
-                            class="lg:hidden inline-flex items-center justify-center p-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500 transition"
+                            class="lg:hidden inline-flex items-center justify-center p-1.5 sm:p-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500 transition"
                             aria-label="Toggle navigation menu" aria-expanded="false">
                         <svg id="hamburger-icon" class="w-6 h-6 block" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" /></svg>
                         <svg id="close-icon" class="w-6 h-6 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
@@ -216,12 +221,110 @@
                     </p>
                 </div>
             </div>
-            <div class="flex flex-col sm:flex-row items-center justify-between text-xs text-slate-300">
-                <p>&copy; @DateTime.UtcNow.Year BarberBook Management System &bull; Premium Grooming & Styling</p>
-                <p class="mt-2 sm:mt-0 font-mono text-[11px] text-slate-300">Shop Zone: Asia/Manila (UTC+8)</p>
+            <div class="flex flex-col sm:flex-row items-center justify-between text-xs text-slate-300 gap-2">
+                <p>&copy; @DateTime.UtcNow.Year BarberBook Classic Grooming &bull; Metro Manila</p>
+                <p class="text-[11px] text-slate-400 text-center sm:text-right">
+                    In-shop settlement upon completion &bull; Free rescheduling up to 2 hours before your appointment.
+                </p>
             </div>
         </div>
     </footer>
+
+    <!-- Accessible Native Privacy Notice Modal (Modern Web Guidance: <dialog closedby="any">) -->
+    <dialog id="privacy-modal" closedby="any" aria-labelledby="privacy-modal-title"
+            class="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 max-w-lg w-[calc(100%-2rem)] text-slate-200 shadow-2xl backdrop:bg-slate-950/80 backdrop:backdrop-blur-sm m-auto">
+        <div class="space-y-4">
+            <div class="flex items-start justify-between">
+                <div class="flex items-center gap-2">
+                    <div class="barber-pole-icon" style="height: 16px; width: 9px;"></div>
+                    <h3 id="privacy-modal-title" class="text-lg font-serif font-bold text-white">Privacy Notice (DPA 2012)</h3>
+                </div>
+                <form method="dialog">
+                    <button type="submit" class="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition" aria-label="Close dialog">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                </form>
+            </div>
+            <div class="text-xs text-slate-300 space-y-3 leading-relaxed max-h-80 overflow-y-auto pr-2">
+                <p>
+                    In compliance with the <strong>Data Privacy Act of 2012 (Republic Act No. 10173)</strong> of the Philippines, BarberBook is committed to protecting your personal information.
+                </p>
+                <p>
+                    <strong>1. Information Collected:</strong> We collect your name, email address, phone number, and appointment notes exclusively for booking reservations and service fulfillment.
+                </p>
+                <p>
+                    <strong>2. Use &amp; Storage:</strong> Your information is stored securely in an encrypted database and used strictly by our shop staff to coordinate appointments and manage in-shop settlement. We never sell, share, or transfer customer data to third-party advertisers.
+                </p>
+                <p>
+                    <strong>3. Your Rights:</strong> As a data subject, you retain the right to access, rectify, or request deactivation of your account records by contacting our shop administrator or managing your customer profile.
+                </p>
+                <p>
+                    <strong>4. Payment Privacy:</strong> All services and retail items are settled in person at the shop counter. No credit card or e-wallet credentials are collected or stored online.
+                </p>
+            </div>
+            <div class="pt-4 border-t border-slate-800 flex justify-end">
+                <form method="dialog">
+                    <button type="submit" autofocus class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs uppercase tracking-wider transition active:scale-95 shadow-md">
+                        I Understand
+                    </button>
+                </form>
+            </div>
+        </div>
+    </dialog>
+
+    <style>
+        /* Modern Web Guidance: stop page scrolling behind modal dialog */
+        dialog:modal {
+            overscroll-behavior: contain;
+        }
+        dialog::backdrop {
+            overflow: hidden;
+            overscroll-behavior: contain;
+            background-color: rgba(2, 6, 23, 0.85);
+            backdrop-filter: blur(4px);
+        }
+    </style>
+
+    <script>
+        function openPrivacyModal() {
+            const modal = document.getElementById('privacy-modal');
+            if (modal) {
+                if (typeof modal.showModal === 'function') {
+                    modal.showModal();
+                } else {
+                    modal.setAttribute('open', '');
+                }
+            }
+        }
+        function closePrivacyModal() {
+            const modal = document.getElementById('privacy-modal');
+            if (modal) {
+                if (typeof modal.close === 'function') {
+                    modal.close();
+                } else {
+                    modal.removeAttribute('open');
+                }
+            }
+        }
+
+        // Modern Web Guidance: Light-dismiss fallback for browsers without native closedby support
+        document.addEventListener('DOMContentLoaded', function () {
+            const dialog = document.getElementById('privacy-modal');
+            if (dialog && !('closedBy' in HTMLDialogElement.prototype)) {
+                dialog.addEventListener('click', function (event) {
+                    if (event.target !== dialog) return;
+                    const rect = dialog.getBoundingClientRect();
+                    const isDialogContent = (
+                        rect.top <= event.clientY &&
+                        event.clientY <= rect.top + rect.height &&
+                        rect.left <= event.clientX &&
+                        event.clientX <= rect.left + rect.width
+                    );
+                    if (!isDialogContent) dialog.close();
+                });
+            }
+        });
+    </script>
 
     <!-- Global CSRF Token for Dynamic Forms & Modals -->
     @Html.AntiForgeryToken()

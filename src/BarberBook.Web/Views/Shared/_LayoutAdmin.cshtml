@@ -52,14 +52,16 @@
         <!-- Top Barber Pole Animated Border Divider -->
         <div class="barber-pole-divider"></div>
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex items-center justify-between h-16">
+            <div class="flex items-center justify-between h-16 gap-4">
                 <!-- Brand & Logo -->
-                <div class="flex items-center space-x-6">
-                    <a href="/admin" class="flex items-center space-x-2.5 group">
-                        <div class="barber-pole-icon" style="height: 22px; width: 11px;"></div>
+                <div class="flex items-center gap-6 min-w-0">
+                    <a href="/admin" class="flex items-center gap-2.5 group shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-lg">
+                        <div class="barber-pole-icon shrink-0" style="height: 22px; width: 11px;"></div>
                         <div class="flex flex-col">
-                            <span class="text-xl font-serif font-black tracking-tight text-amber-400 group-hover:text-amber-300 transition">Barber<span class="text-white font-sans font-bold">Book</span></span>
-                            <span class="text-[9px] uppercase tracking-widest text-slate-400 font-bold -mt-1">ADMINISTRATOR</span>
+                            <span class="text-xl font-serif font-black tracking-tight text-amber-400 group-hover:text-amber-300 transition leading-none">Barber<span class="text-white font-sans font-bold">Book</span></span>
+                            <span class="text-[9px] uppercase tracking-widest text-amber-400/80 font-bold leading-none mt-0.5 whitespace-nowrap">
+                                @(User.IsInRole(BarberBook.Web.Common.AppRoles.Owner) ? "BRAND OWNER" : User.IsInRole(BarberBook.Web.Common.AppRoles.Manager) ? "BRANCH MANAGER" : "ADMINISTRATOR")
+                            </span>
                         </div>
                     </a>
 
@@ -67,21 +69,21 @@
                         var currentPath = Context.Request.Path.Value?.ToLowerInvariant() ?? "";
                         var isDashboardActive = currentPath == "/admin" || currentPath == "/admin/";
                         var isBookingsActive = currentPath.StartsWith("/admin/appointments") || currentPath.StartsWith("/admin/history");
-                        var isManagementActive = currentPath.StartsWith("/admin/barbers") || currentPath.StartsWith("/admin/branches") || currentPath.StartsWith("/admin/schedules") || currentPath.StartsWith("/admin/services") || currentPath.StartsWith("/admin/customers");
+                        var isManagementActive = currentPath.StartsWith("/admin/barbers") || currentPath.StartsWith("/admin/branches") || currentPath.StartsWith("/admin/managers") || currentPath.StartsWith("/admin/schedules") || currentPath.StartsWith("/admin/services") || currentPath.StartsWith("/admin/customers");
                         var isAnalyticsActive = currentPath.StartsWith("/admin/reports") || currentPath.StartsWith("/admin/inventory") || currentPath.StartsWith("/admin/purchases") || currentPath.StartsWith("/admin/product-sales") || currentPath.StartsWith("/admin/equipment");
                     }
 
                     <!-- Desktop Grouped Nav -->
-                    <nav class="hidden lg:flex items-center space-x-1 text-sm font-medium whitespace-nowrap h-full">
+                    <nav aria-label="Admin navigation" class="hidden lg:flex items-center gap-1 text-sm font-medium whitespace-nowrap h-full">
                         <!-- Dashboard Link -->
-                        <a href="/admin" class="nav-link px-3 py-2 rounded-xl text-slate-200 hover:text-white hover:bg-slate-800/80 transition flex items-center gap-1.5 font-semibold whitespace-nowrap @(isDashboardActive ? "active text-white bg-slate-800/80 font-bold" : "")">
+                        <a href="/admin" aria-current="@(isDashboardActive ? "page" : null)" class="nav-link px-3 py-1.5 rounded-xl text-[13px] hover:text-white hover:bg-slate-800/80 transition flex items-center gap-1.5 font-semibold whitespace-nowrap border @(isDashboardActive ? "active bg-amber-500/15 border-amber-500/30 font-bold" : "border-transparent text-slate-300")">
                             <svg class="w-4 h-4 shrink-0 transition" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z" /></svg>
                             <span>Dashboard</span>
                         </a>
 
                         <!-- Dropdown 1: Bookings -->
                         <div class="nav-dropdown relative group h-full inline-flex items-center @(isBookingsActive ? "active" : "")">
-                            <button type="button" class="nav-dropdown-trigger px-3 py-2 rounded-xl text-slate-200 hover:text-white hover:bg-slate-800/80 transition flex items-center gap-1.5 font-semibold whitespace-nowrap @(isBookingsActive ? "text-white bg-slate-800/80 font-bold" : "")">
+                            <button type="button" aria-haspopup="true" class="nav-dropdown-trigger px-3 py-1.5 rounded-xl text-[13px] hover:text-white hover:bg-slate-800/80 transition flex items-center gap-1.5 font-semibold whitespace-nowrap border @(isBookingsActive ? "bg-amber-500/15 border-amber-500/30 font-bold" : "border-transparent text-slate-300")">
                                 <svg class="w-4 h-4 shrink-0 transition" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" /></svg>
                                 <span>Bookings</span>
                                 <svg class="w-3.5 h-3.5 shrink-0 transition transform group-hover:rotate-180" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" /></svg>
@@ -106,7 +108,7 @@
 
                         <!-- Dropdown 2: Management -->
                         <div class="nav-dropdown relative group h-full inline-flex items-center @(isManagementActive ? "active" : "")">
-                            <button type="button" class="nav-dropdown-trigger px-3 py-2 rounded-xl text-slate-200 hover:text-white hover:bg-slate-800/80 transition flex items-center gap-1.5 font-semibold whitespace-nowrap @(isManagementActive ? "text-white bg-slate-800/80 font-bold" : "")">
+                            <button type="button" aria-haspopup="true" class="nav-dropdown-trigger px-3 py-1.5 rounded-xl text-[13px] hover:text-white hover:bg-slate-800/80 transition flex items-center gap-1.5 font-semibold whitespace-nowrap border @(isManagementActive ? "bg-amber-500/15 border-amber-500/30 font-bold" : "border-transparent text-slate-300")">
                                 <svg class="w-4 h-4 shrink-0 transition" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75" /></svg>
                                 <span>Management</span>
                                 <svg class="w-3.5 h-3.5 shrink-0 transition transform group-hover:rotate-180" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" /></svg>
@@ -119,13 +121,23 @@
                                         <span class="text-[10px] text-slate-400 font-normal">Staff profiles & access</span>
                                     </div>
                                 </a>
-                                <a href="/admin/branches" class="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-slate-200 hover:text-amber-300 hover:bg-slate-800/60 transition whitespace-nowrap">
-                                    <svg class="w-4 h-4 text-amber-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>
-                                    <div>
-                                        <span class="block">Branches & Locations</span>
-                                        <span class="text-[10px] text-slate-400 font-normal">Multi-branch locations</span>
-                                    </div>
-                                </a>
+                                @if (User.IsBrandWide())
+                                {
+                                    <a href="/admin/branches" class="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-slate-200 hover:text-amber-300 hover:bg-slate-800/60 transition whitespace-nowrap">
+                                        <svg class="w-4 h-4 text-amber-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>
+                                        <div>
+                                            <span class="block">Branches & Locations</span>
+                                            <span class="text-[10px] text-slate-400 font-normal">Multi-branch locations</span>
+                                        </div>
+                                    </a>
+                                    <a href="/admin/managers" class="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-slate-200 hover:text-amber-300 hover:bg-slate-800/60 transition whitespace-nowrap">
+                                        <svg class="w-4 h-4 text-amber-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.94-3.197a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z" /></svg>
+                                        <div>
+                                            <span class="block">Branch Managers</span>
+                                            <span class="text-[10px] text-slate-400 font-normal">Branch-scoped leads</span>
+                                        </div>
+                                    </a>
+                                }
                                 <a href="/admin/schedules" class="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-slate-200 hover:text-amber-300 hover:bg-slate-800/60 transition whitespace-nowrap">
                                     <svg class="w-4 h-4 text-amber-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                                     <div>
@@ -152,7 +164,7 @@
 
                         <!-- Dropdown 3: Analytics -->
                         <div class="nav-dropdown relative group h-full inline-flex items-center @(isAnalyticsActive ? "active" : "")">
-                            <button type="button" class="nav-dropdown-trigger px-3 py-2 rounded-xl text-slate-200 hover:text-white hover:bg-slate-800/80 transition flex items-center gap-1.5 font-semibold whitespace-nowrap @(isAnalyticsActive ? "text-white bg-slate-800/80 font-bold" : "")">
+                            <button type="button" aria-haspopup="true" class="nav-dropdown-trigger px-3 py-1.5 rounded-xl text-[13px] hover:text-white hover:bg-slate-800/80 transition flex items-center gap-1.5 font-semibold whitespace-nowrap border @(isAnalyticsActive ? "bg-amber-500/15 border-amber-500/30 font-bold" : "border-transparent text-slate-300")">
                                 <svg class="w-4 h-4 shrink-0 transition" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" /></svg>
                                 <span>Analytics</span>
                                 <svg class="w-3.5 h-3.5 shrink-0 transition transform group-hover:rotate-180" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" /></svg>
@@ -178,20 +190,20 @@
                 </div>
 
                 <!-- Right Nav: Shop Front & User Profile -->
-                <div class="flex items-center space-x-2 sm:space-x-3">
+                <div class="flex items-center gap-2 shrink-0">
                     <!-- Global Command Palette Search Button -->
                     <button type="button" onclick="openCommandPalette()"
-                            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700/60 transition"
+                            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700/60 transition whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                             title="Search pages and bookings (Ctrl+K or /)"
                             aria-label="Search pages and bookings">
-                        <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" /></svg>
-                        <span class="hidden md:inline">Quick Jump</span>
-                        <kbd class="hidden md:inline-block px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-400 border border-slate-700">Ctrl K</kbd>
+                        <svg class="w-3.5 h-3.5 text-amber-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" /></svg>
+                        <span class="hidden xl:inline">Search</span>
+                        <kbd class="hidden xl:inline-block px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-400 border border-slate-700 whitespace-nowrap">Ctrl K</kbd>
                     </button>
 
                     <!-- Dark Mode Toggle Button -->
                     <button type="button" onclick="toggleDarkMode()"
-                            class="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700/60 transition"
+                            class="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700/60 transition shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                             title="Toggle Light / Dark Mode"
                             aria-label="Toggle Light or Dark Mode">
                         <!-- Sun Icon (shown in dark mode) -->
@@ -207,7 +219,9 @@
                     <partial name="_LoginPartial" />
 
                     <!-- Mobile Menu Button -->
-                    <button type="button" onclick="toggleMobileMenu()" class="lg:hidden p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 focus:outline-none">
+                    <button type="button" id="admin-mobile-menu-toggle" onclick="toggleMobileMenu()"
+                            class="lg:hidden p-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500 transition"
+                            aria-label="Toggle navigation menu" aria-expanded="false">
                         <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" /></svg>
                     </button>
                 </div>
@@ -215,33 +229,37 @@
         </div>
 
         <!-- Mobile Drawer Menu -->
-        <div id="mobile-menu" class="hidden lg:hidden bg-slate-900 border-t border-slate-800 px-4 pt-3 pb-6 space-y-3">
-            <a href="/admin" class="block px-3 py-2 rounded-xl text-sm font-semibold text-amber-400 bg-slate-800/80">Dashboard</a>
+        <div id="mobile-menu" class="hidden lg:hidden bg-slate-950/95 border-t border-slate-800 px-4 pt-3 pb-6 space-y-3 backdrop-blur-md">
+            <a href="/admin" aria-current="@(isDashboardActive ? "page" : null)" class="block px-3 py-2 rounded-xl text-sm font-semibold @(isDashboardActive ? "text-amber-300 bg-slate-900 font-bold" : "text-slate-200 hover:bg-slate-900")">Dashboard</a>
             
             <div class="pt-2">
                 <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-3">Bookings</span>
                 <div class="mt-1 space-y-1">
-                    <a href="/admin/appointments" class="block px-3 py-1.5 rounded-lg text-sm text-slate-200 hover:bg-slate-800">Bookings & Approvals</a>
-                    <a href="/admin/history" class="block px-3 py-1.5 rounded-lg text-sm text-slate-200 hover:bg-slate-800">Complete History</a>
+                    <a href="/admin/appointments" class="block px-3 py-1.5 rounded-lg text-sm @(currentPath.StartsWith("/admin/appointments") ? "text-amber-300 bg-slate-900 font-bold" : "text-slate-200 hover:bg-slate-900")">Bookings &amp; Approvals</a>
+                    <a href="/admin/history" class="block px-3 py-1.5 rounded-lg text-sm @(currentPath.StartsWith("/admin/history") ? "text-amber-300 bg-slate-900 font-bold" : "text-slate-200 hover:bg-slate-900")">Complete History</a>
                 </div>
             </div>
 
             <div class="pt-2">
                 <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-3">Management</span>
                 <div class="mt-1 space-y-1">
-                    <a href="/admin/barbers" class="block px-3 py-1.5 rounded-lg text-sm text-slate-200 hover:bg-slate-800">Master Barbers</a>
-                    <a href="/admin/branches" class="block px-3 py-1.5 rounded-lg text-sm text-slate-200 hover:bg-slate-800">Branches & Locations</a>
-                    <a href="/admin/schedules" class="block px-3 py-1.5 rounded-lg text-sm text-slate-200 hover:bg-slate-800">Working Hours & Days Off</a>
-                    <a href="/admin/services" class="block px-3 py-1.5 rounded-lg text-sm text-slate-200 hover:bg-slate-800">Services & Fixed Pricing</a>
-                    <a href="/admin/customers" class="block px-3 py-1.5 rounded-lg text-sm text-slate-200 hover:bg-slate-800">Customer Registry</a>
+                    <a href="/admin/barbers" class="block px-3 py-1.5 rounded-lg text-sm @(currentPath.StartsWith("/admin/barbers") ? "text-amber-300 bg-slate-900 font-bold" : "text-slate-200 hover:bg-slate-900")">Master Barbers</a>
+                    @if (User.IsBrandWide())
+                    {
+                        <a href="/admin/branches" class="block px-3 py-1.5 rounded-lg text-sm @(currentPath.StartsWith("/admin/branches") ? "text-amber-300 bg-slate-900 font-bold" : "text-slate-200 hover:bg-slate-900")">Branches &amp; Locations</a>
+                        <a href="/admin/managers" class="block px-3 py-1.5 rounded-lg text-sm @(currentPath.StartsWith("/admin/managers") ? "text-amber-300 bg-slate-900 font-bold" : "text-slate-200 hover:bg-slate-900")">Branch Managers</a>
+                    }
+                    <a href="/admin/schedules" class="block px-3 py-1.5 rounded-lg text-sm @(currentPath.StartsWith("/admin/schedules") ? "text-amber-300 bg-slate-900 font-bold" : "text-slate-200 hover:bg-slate-900")">Working Hours &amp; Days Off</a>
+                    <a href="/admin/services" class="block px-3 py-1.5 rounded-lg text-sm @(currentPath.StartsWith("/admin/services") ? "text-amber-300 bg-slate-900 font-bold" : "text-slate-200 hover:bg-slate-900")">Services &amp; Fixed Pricing</a>
+                    <a href="/admin/customers" class="block px-3 py-1.5 rounded-lg text-sm @(currentPath.StartsWith("/admin/customers") ? "text-amber-300 bg-slate-900 font-bold" : "text-slate-200 hover:bg-slate-900")">Customer Registry</a>
                 </div>
             </div>
 
             <div class="pt-2">
                 <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-3">Analytics</span>
                 <div class="mt-1 space-y-1">
-                    <a href="/admin/reports" class="block px-3 py-1.5 rounded-lg text-sm text-slate-200 hover:bg-slate-800">Sales Reports</a>
-                    <a href="/admin/inventory" class="block px-3 py-1.5 rounded-lg text-sm text-slate-200 hover:bg-slate-800">Inventory & Equipment</a>
+                    <a href="/admin/reports" class="block px-3 py-1.5 rounded-lg text-sm @(currentPath.StartsWith("/admin/reports") ? "text-amber-300 bg-slate-900 font-bold" : "text-slate-200 hover:bg-slate-900")">Sales Reports</a>
+                    <a href="/admin/inventory" class="block px-3 py-1.5 rounded-lg text-sm @(currentPath.StartsWith("/admin/inventory") || currentPath.StartsWith("/admin/purchases") || currentPath.StartsWith("/admin/product-sales") ? "text-amber-300 bg-slate-900 font-bold" : "text-slate-200 hover:bg-slate-900")">Inventory &amp; Equipment</a>
                 </div>
             </div>
 
@@ -286,7 +304,10 @@
     <script>
         function toggleMobileMenu() {
             const menu = document.getElementById('mobile-menu');
-            menu.classList.toggle('hidden');
+            const btn = document.getElementById('admin-mobile-menu-toggle');
+            if (!menu) return;
+            const isHidden = menu.classList.toggle('hidden');
+            if (btn) btn.setAttribute('aria-expanded', String(!isHidden));
         }
     </script>
     @await RenderSectionAsync("Scripts", required: false)

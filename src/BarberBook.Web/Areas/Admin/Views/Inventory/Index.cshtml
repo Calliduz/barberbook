@@ -2,6 +2,9 @@
 @{
     ViewData["Title"] = "Shop Inventory & Equipment";
     var isProductsTab = Model.ActiveTab == "products";
+    var branchQuery = Model.SelectedBranchId.HasValue ? $"&branchId={Model.SelectedBranchId.Value}" : "";
+    var branchQueryFirst = Model.SelectedBranchId.HasValue ? $"?branchId={Model.SelectedBranchId.Value}" : "";
+    var selectedBranchName = Model.Branches.FirstOrDefault(b => b.Id == Model.SelectedBranchId)?.Name ?? "All Branches";
 }
 
 <div class="space-y-8">
@@ -10,17 +13,17 @@
         <div>
             <div class="flex items-center gap-2 mb-1">
                 <span class="inline-block w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse"></span>
-                <span class="text-[11px] font-bold uppercase tracking-widest text-amber-700 dark:text-amber-400">Inventory & Assets</span>
+                <span class="text-[11px] font-bold uppercase tracking-widest text-amber-700 dark:text-amber-400">Inventory &amp; Assets · @selectedBranchName</span>
             </div>
-            <h1 class="text-3xl font-serif font-black text-slate-900 dark:text-slate-100 tracking-tight">Shop Inventory & Equipment</h1>
+            <h1 class="text-3xl font-serif font-black text-slate-900 dark:text-slate-100 tracking-tight">Shop Inventory &amp; Equipment</h1>
             <p class="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-sans">
-                Manage retail grooming products, monitor derived stock levels, execute audited stock adjustments, and maintain equipment assets.
+                Manage retail grooming products per branch, transfer stock across branches, execute audited adjustments, and maintain equipment assets.
             </p>
         </div>
 
         <!-- Tab Toggle Buttons -->
         <div class="inline-flex p-1.5 bg-slate-100 dark:bg-slate-800 rounded-2xl border border-slate-200/80 dark:border-slate-700 shadow-inner">
-            <a href="/admin/inventory?tab=products"
+            <a href="/admin/inventory?tab=products@(branchQuery)"
                class="px-5 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 active:scale-95 @(isProductsTab ? "bg-white dark:bg-slate-900 text-slate-950 dark:text-slate-100 shadow-sm border border-slate-200/60 dark:border-slate-700" : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200")">
                 <svg class="w-4 h-4 text-amber-600 dark:text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
                 <span>Products (@Model.TotalProducts)</span>
@@ -29,7 +32,7 @@
                     <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-600 text-white">@Model.LowStockCount</span>
                 }
             </a>
-            <a href="/admin/inventory?tab=equipment"
+            <a href="/admin/inventory?tab=equipment@(branchQuery)"
                class="px-5 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 active:scale-95 @(!isProductsTab ? "bg-white dark:bg-slate-900 text-slate-950 dark:text-slate-100 shadow-sm border border-slate-200/60 dark:border-slate-700" : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200")">
                 <svg class="w-4 h-4 text-amber-600 dark:text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
                 <span>Equipment (@Model.TotalEquipment)</span>
@@ -61,22 +64,22 @@
 
     <!-- Sub-Navigation Links for Inventory & Purchasing Modules -->
     <nav aria-label="Inventory navigation" class="inline-flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-100 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs font-bold shadow-inner">
-        <a href="/admin/inventory?tab=products" class="px-3.5 py-1.5 rounded-xl transition active:scale-95 @(isProductsTab ? "bg-white dark:bg-slate-900 text-slate-950 dark:text-slate-100 shadow-xs border border-slate-200/80 dark:border-slate-700" : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100")">
+        <a href="/admin/inventory?tab=products@(branchQuery)" class="px-3.5 py-1.5 rounded-xl transition active:scale-95 @(isProductsTab ? "bg-white dark:bg-slate-900 text-slate-950 dark:text-slate-100 shadow-xs border border-slate-200/80 dark:border-slate-700" : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100")">
             Retail Products
         </a>
-        <a href="/admin/purchases" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
+        <a href="/admin/purchases@(branchQueryFirst)" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
             Buy (Purchases)
         </a>
-        <a href="/admin/product-sales" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
+        <a href="/admin/product-sales@(branchQueryFirst)" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
             Sell (Product Sales)
         </a>
-        <a href="/admin/inventory?tab=equipment" class="px-3.5 py-1.5 rounded-xl transition active:scale-95 @(!isProductsTab ? "bg-white dark:bg-slate-900 text-slate-950 dark:text-slate-100 shadow-xs border border-slate-200/80 dark:border-slate-700" : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100")">
+        <a href="/admin/inventory?tab=equipment@(branchQuery)" class="px-3.5 py-1.5 rounded-xl transition active:scale-95 @(!isProductsTab ? "bg-white dark:bg-slate-900 text-slate-950 dark:text-slate-100 shadow-xs border border-slate-200/80 dark:border-slate-700" : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100")">
             Equipment Assets
         </a>
-        <a href="/admin/equipment/per-barber" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
+        <a href="/admin/equipment/per-barber@(branchQueryFirst)" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
             Equipment per Barber
         </a>
-        <a href="/admin/equipment/quality" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
+        <a href="/admin/equipment/quality@(branchQueryFirst)" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
             Quality Monitoring
         </a>
     </nav>
@@ -127,6 +130,22 @@
                         <svg class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" /></svg>
                     </div>
 
+                    @if (!Model.IsBranchLocked)
+                    {
+                        <select name="branchId" onchange="this.form.submit()" class="filter-control text-xs">
+                            <option value="">All Branches</option>
+                            @foreach (var b in Model.Branches)
+                            {
+                                <option value="@b.Id" selected="@(Model.SelectedBranchId == b.Id)">@b.Name</option>
+                            }
+                        </select>
+                    }
+                    else if (Model.SelectedBranchId.HasValue)
+                    {
+                        <input type="hidden" name="branchId" value="@Model.SelectedBranchId.Value" />
+                        <span class="px-3 py-2 rounded-lg text-xs font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">@selectedBranchName</span>
+                    }
+
                     <select name="category" onchange="this.form.submit()" class="filter-control text-xs">
                         <option value="">All Categories</option>
                         @foreach (var cat in Model.ProductCategories)
@@ -135,7 +154,7 @@
                         }
                     </select>
 
-                    @if (!string.IsNullOrEmpty(Context.Request.Query["search"]) || !string.IsNullOrEmpty(Context.Request.Query["category"]))
+                    @if (!string.IsNullOrEmpty(Context.Request.Query["search"]) || !string.IsNullOrEmpty(Context.Request.Query["category"]) || (!Model.IsBranchLocked && Model.SelectedBranchId.HasValue))
                     {
                         <a href="/admin/inventory?tab=products" class="h-[38px] px-3 rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-800 border border-slate-200 transition flex items-center whitespace-nowrap">
                             Reset
@@ -161,23 +180,23 @@
                 }
                 @foreach (var p in Model.Products)
                 {
-                    <div class="p-4 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-3 @(p.IsActive && p.IsLowStock ? "border-rose-300 bg-rose-50/20" : (!p.IsActive ? "opacity-60 bg-slate-50/50" : ""))">
+                    <div class="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs space-y-3 @(p.IsActive && p.IsLowStock ? "border-rose-300 bg-rose-50/20" : (!p.IsActive ? "opacity-60 bg-slate-50/50" : ""))">
                         <div class="flex items-start justify-between gap-2">
                             <div>
                                 <span class="font-mono text-[11px] font-bold text-slate-400">@p.Sku</span>
-                                <h4 class="font-bold text-slate-900 text-sm">@p.Name</h4>
-                                <span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700">@p.Category</span>
+                                <h4 class="font-bold text-slate-900 dark:text-slate-100 text-sm">@p.Name</h4>
+                                <span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">@p.Category</span>
                             </div>
                             <div class="text-right">
-                                <span class="font-serif font-black text-slate-900 text-sm">@p.FormattedSellPrice</span>
+                                <span class="font-serif font-black text-slate-900 dark:text-slate-100 text-sm">@p.FormattedSellPrice</span>
                                 <div class="text-[10px] text-slate-400">Cost: @p.FormattedCostPrice</div>
                             </div>
                         </div>
 
-                        <div class="flex items-center justify-between text-xs p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                        <div class="flex items-center justify-between text-xs p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-100 dark:border-slate-700">
                             <div>
                                 <span class="text-slate-500">Current Stock:</span>
-                                <span class="font-bold @(p.IsLowStock ? "text-rose-600" : "text-slate-800")">@p.CurrentStock @p.Unit</span>
+                                <span class="font-bold @(p.IsLowStock ? "text-rose-600" : "text-slate-800 dark:text-slate-200")">@p.CurrentStock @p.Unit</span>
                                 @if (p.IsLowStock)
                                 {
                                     <span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-black bg-rose-100 text-rose-800">Low</span>
@@ -188,21 +207,42 @@
                             </div>
                         </div>
 
-                        <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+                        @if (p.BranchStocks.Count > 0 && !Model.SelectedBranchId.HasValue)
+                        {
+                            <div class="flex flex-wrap gap-1.5">
+                                @foreach (var bs in p.BranchStocks)
+                                {
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold @(bs.Stock <= p.ReorderLevel ? "bg-rose-50 text-rose-700 border border-rose-200" : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300")">
+                                        @bs.BranchName: @bs.Stock
+                                    </span>
+                                }
+                            </div>
+                        }
+
+                        <div class="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
                             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold @(p.IsActive ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-600")">
                                 @(p.IsActive ? "Active" : "Deactivated")
                             </span>
-                            <div class="flex items-center gap-1.5">
+                            <div class="flex flex-wrap items-center gap-1.5">
                                 <button type="button"
                                         data-id="@p.Id" data-name="@p.Name" data-sku="@p.Sku" data-stock="@p.CurrentStock" data-unit="@p.Unit"
                                         onclick="openAdjustModal(this)"
-                                        class="px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-500/10 text-amber-900 hover:bg-amber-500/20 transition">
+                                        class="px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-500/10 text-amber-900 dark:text-amber-300 hover:bg-amber-500/20 transition">
                                     Adjust
                                 </button>
+                                @if (Model.Branches.Count > 1)
+                                {
+                                    <button type="button"
+                                            data-id="@p.Id" data-name="@p.Name" data-sku="@p.Sku" data-unit="@p.Unit"
+                                            onclick="openTransferModal(this)"
+                                            class="px-2.5 py-1 rounded-lg text-xs font-bold bg-sky-500/10 text-sky-800 dark:text-sky-300 hover:bg-sky-500/20 transition">
+                                        Transfer
+                                    </button>
+                                }
                                 <button type="button"
                                         data-id="@p.Id" data-name="@p.Name" data-category="@p.Category" data-unit="@p.Unit" data-sell-price="@p.SellPrice" data-cost-price="@p.CostPrice" data-reorder-level="@p.ReorderLevel"
                                         onclick="openEditProductModal(this)"
-                                        class="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+                                        class="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 transition">
                                     Edit
                                 </button>
                                 <form method="post" action="/admin/inventory/products/@p.Id/toggle-status" class="inline"
@@ -258,8 +298,8 @@
                                 <td class="py-3.5 px-4 text-xs">
                                     <span class="px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium">@p.Category</span>
                                 </td>
-                                <td class="py-3.5 px-4 text-center whitespace-nowrap">
-                                    <div class="inline-flex items-center gap-1.5 justify-center">
+                                <td class="py-3.5 px-4 text-center">
+                                    <div class="inline-flex items-center gap-1.5 justify-center whitespace-nowrap">
                                         <span class="font-bold text-sm tabular-nums @(p.IsLowStock ? "text-rose-600 dark:text-rose-400" : "text-slate-800 dark:text-slate-200")">
                                             @p.CurrentStock @p.Unit
                                         </span>
@@ -270,6 +310,17 @@
                                             </span>
                                         }
                                     </div>
+                                    @if (p.BranchStocks.Count > 0 && !Model.SelectedBranchId.HasValue)
+                                    {
+                                        <div class="mt-1 flex flex-wrap justify-center gap-1">
+                                            @foreach (var bs in p.BranchStocks)
+                                            {
+                                                <span class="px-1.5 py-0.5 rounded text-[10px] font-medium @(bs.Stock <= p.ReorderLevel ? "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300" : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400")">
+                                                    @bs.BranchName: @bs.Stock
+                                                </span>
+                                            }
+                                        </div>
+                                    }
                                 </td>
                                 <td class="py-3.5 px-4 text-center text-xs text-slate-500 dark:text-slate-400 font-medium tabular-nums">
                                     @p.ReorderLevel @p.Unit
@@ -301,6 +352,15 @@
                                             class="py-1 px-2.5 rounded-lg text-xs font-bold bg-amber-500/10 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300 hover:bg-amber-500/20 dark:hover:bg-amber-900/60 transition active:scale-95">
                                         Adjust
                                     </button>
+                                    @if (Model.Branches.Count > 1)
+                                    {
+                                        <button type="button"
+                                                data-id="@p.Id" data-name="@p.Name" data-sku="@p.Sku" data-unit="@p.Unit"
+                                                onclick="openTransferModal(this)"
+                                                class="py-1 px-2.5 rounded-lg text-xs font-bold bg-sky-500/10 dark:bg-sky-950/40 text-sky-800 dark:text-sky-300 hover:bg-sky-500/20 transition active:scale-95">
+                                            Transfer
+                                        </button>
+                                    }
                                     <button type="button"
                                             data-id="@p.Id" data-name="@p.Name" data-sku="@p.Sku"
                                             onclick="openHistoryDrawer(this)"
@@ -369,6 +429,22 @@
                         <svg class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" /></svg>
                     </div>
 
+                    @if (!Model.IsBranchLocked)
+                    {
+                        <select name="branchId" onchange="this.form.submit()" class="filter-control text-xs">
+                            <option value="">All Branches</option>
+                            @foreach (var b in Model.Branches)
+                            {
+                                <option value="@b.Id" selected="@(Model.SelectedBranchId == b.Id)">@b.Name</option>
+                            }
+                        </select>
+                    }
+                    else if (Model.SelectedBranchId.HasValue)
+                    {
+                        <input type="hidden" name="branchId" value="@Model.SelectedBranchId.Value" />
+                        <span class="px-3 py-2 rounded-lg text-xs font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">@selectedBranchName</span>
+                    }
+
                     <select name="category" onchange="this.form.submit()" class="filter-control text-xs">
                         <option value="">All Categories</option>
                         @foreach (var cat in Model.EquipmentCategories)
@@ -393,7 +469,7 @@
                         <option value="Poor" selected="@(Context.Request.Query["condition"] == "Poor")">Poor</option>
                     </select>
 
-                    @if (!string.IsNullOrEmpty(Context.Request.Query["search"]) || !string.IsNullOrEmpty(Context.Request.Query["category"]) || !string.IsNullOrEmpty(Context.Request.Query["status"]) || !string.IsNullOrEmpty(Context.Request.Query["condition"]))
+                    @if (!string.IsNullOrEmpty(Context.Request.Query["search"]) || !string.IsNullOrEmpty(Context.Request.Query["category"]) || !string.IsNullOrEmpty(Context.Request.Query["status"]) || !string.IsNullOrEmpty(Context.Request.Query["condition"]) || (!Model.IsBranchLocked && Model.SelectedBranchId.HasValue))
                     {
                         <a href="/admin/inventory?tab=equipment" class="h-[38px] px-3 rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-800 border border-slate-200 transition flex items-center whitespace-nowrap">
                             Reset
@@ -409,6 +485,7 @@
                         <tr>
                             <th class="py-3 px-4">Asset Tag</th>
                             <th class="py-3 px-4">Equipment Name</th>
+                            <th class="py-3 px-4">Branch</th>
                             <th class="py-3 px-4">Category</th>
                             <th class="py-3 px-4">Assigned Barber</th>
                             <th class="py-3 px-4 text-center">Condition</th>
@@ -422,7 +499,7 @@
                         @if (Model.Equipment.Count == 0)
                         {
                             <tr>
-                                <td colspan="9" class="py-8 text-center text-slate-400 dark:text-slate-500 text-xs italic">
+                                <td colspan="10" class="py-8 text-center text-slate-400 dark:text-slate-500 text-xs italic">
                                     No equipment records found matching the criteria.
                                 </td>
                             </tr>
@@ -437,6 +514,9 @@
                                     <div class="text-[10px] text-slate-400 dark:text-slate-500 font-normal">
                                         @(eq.BrandModel ?? "Standard") @(string.IsNullOrEmpty(eq.SerialNo) ? "" : $"• SN: {eq.SerialNo}")
                                     </div>
+                                </td>
+                                <td class="py-3.5 px-4 text-xs">
+                                    <span class="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium whitespace-nowrap">@(eq.BranchName ?? "Unassigned")</span>
                                 </td>
                                 <td class="py-3.5 px-4 text-xs">
                                     <span class="px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium">@eq.Category</span>
@@ -549,6 +629,7 @@
                                             data-status="@eq.Status"
                                             data-interval="@eq.InspectionIntervalDays"
                                             data-notes="@(eq.Notes ?? "")"
+                                            data-branch-id="@(eq.BranchId?.ToString() ?? "")"
                                             onclick="openEditEquipmentModal(this)"
                                             class="py-1 px-2 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-700 transition active:scale-95">
                                         Edit
@@ -618,9 +699,24 @@
                 </div>
             </div>
             <div>
-                <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">Initial Stock Count</label>
-                <input type="number" name="initialStock" value="0" min="0" class="modal-input w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:ring-1 focus:ring-amber-500" />
-                <p class="text-[10px] text-slate-400 dark:text-slate-500 mt-1">Creates an initial adjustment movement if greater than zero.</p>
+                <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">Initial Stock Branch &amp; Count</label>
+                <div class="grid grid-cols-2 gap-3">
+                    <select name="branchId" class="modal-input w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:ring-1 focus:ring-amber-500">
+                        @if (Model.IsBranchLocked && Model.SelectedBranchId.HasValue)
+                        {
+                            <option value="@Model.SelectedBranchId.Value" selected>@selectedBranchName</option>
+                        }
+                        else
+                        {
+                            @foreach (var b in Model.Branches)
+                            {
+                                <option value="@b.Id" selected="@(Model.SelectedBranchId == b.Id)">@b.Name</option>
+                            }
+                        }
+                    </select>
+                    <input type="number" name="initialStock" value="0" min="0" class="modal-input w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:ring-1 focus:ring-amber-500" />
+                </div>
+                <p class="text-[10px] text-slate-400 dark:text-slate-500 mt-1">Creates an initial branch adjustment movement if stock &gt; 0.</p>
             </div>
             <div class="pt-4 flex justify-end gap-2 border-t border-slate-100 dark:border-slate-800 shrink-0">
                 <button type="button" onclick="closeModal('addProductModal')" class="py-2.5 px-4 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition active:scale-95">Cancel</button>
@@ -698,6 +794,22 @@
         <form id="adjustStockForm" method="post" action="" class="modal-body overflow-y-auto flex-1 space-y-4 py-2">
             @Html.AntiForgeryToken()
             <div>
+                <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">Branch *</label>
+                <select id="adjustBranchSelect" name="branchId" required class="modal-input w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:ring-1 focus:ring-amber-500">
+                    @if (Model.IsBranchLocked && Model.SelectedBranchId.HasValue)
+                    {
+                        <option value="@Model.SelectedBranchId.Value" selected>@selectedBranchName</option>
+                    }
+                    else
+                    {
+                        @foreach (var b in Model.Branches)
+                        {
+                            <option value="@b.Id" selected="@(Model.SelectedBranchId == b.Id)">@b.Name</option>
+                        }
+                    }
+                </select>
+            </div>
+            <div>
                 <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">Adjustment Quantity (±) *</label>
                 <input type="number" id="adjustQuantityInput" name="quantity" required placeholder="e.g. +5 or -3"
                        class="modal-input font-bold w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:ring-1 focus:ring-amber-500" />
@@ -720,6 +832,63 @@
             <div class="pt-4 flex justify-end gap-2 border-t border-slate-100 dark:border-slate-800 shrink-0">
                 <button type="button" onclick="closeModal('adjustStockModal')" class="py-2.5 px-4 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition active:scale-95">Cancel</button>
                 <button type="submit" id="adjustSubmitButton" class="py-2.5 px-5 rounded-xl text-xs font-bold bg-amber-500 text-slate-950 hover:bg-amber-400 transition shadow-sm active:scale-95">Confirm Adjustment</button>
+            </div>
+        </form>
+    </div>
+</dialog>
+
+<!-- ========================================== -->
+<!-- MODAL: TRANSFER STOCK                      -->
+<!-- ========================================== -->
+<dialog id="transferStockModal" closedby="any" class="hidden m-auto rounded-2xl sm:rounded-3xl p-0 bg-transparent backdrop:bg-slate-950/70 backdrop:backdrop-blur-xs max-w-md w-[calc(100%-2rem)] shadow-2xl focus:outline-none">
+    <div class="modal-dialog bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 relative flex flex-col max-h-[88vh]">
+        <div class="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
+            <div>
+                <h3 class="text-xl font-serif font-black text-slate-900 dark:text-slate-100">Transfer Branch Stock</h3>
+                <p id="transferProductTitle" class="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5"></p>
+            </div>
+            <button type="button" onclick="closeModal('transferStockModal')" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition text-lg font-bold active:scale-95" aria-label="Close dialog">&times;</button>
+        </div>
+        <form id="transferStockForm" method="post" action="" class="modal-body overflow-y-auto flex-1 space-y-4 py-2">
+            @Html.AntiForgeryToken()
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">From Branch *</label>
+                    <select id="transferFromBranch" name="fromBranchId" required class="modal-input w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm">
+                        @if (Model.IsBranchLocked && Model.SelectedBranchId.HasValue)
+                        {
+                            <option value="@Model.SelectedBranchId.Value" selected>@selectedBranchName</option>
+                        }
+                        else
+                        {
+                            @foreach (var b in Model.Branches)
+                            {
+                                <option value="@b.Id" selected="@(Model.SelectedBranchId == b.Id)">@b.Name</option>
+                            }
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">To Branch *</label>
+                    <select id="transferToBranch" name="toBranchId" required class="modal-input w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm">
+                        @foreach (var b in Model.Branches)
+                        {
+                            <option value="@b.Id">@b.Name</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">Transfer Quantity *</label>
+                <input type="number" id="transferQtyInput" name="quantity" min="1" value="1" required class="modal-input font-bold w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm" />
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">Reason / Transfer Note</label>
+                <input type="text" name="reason" placeholder="e.g. Branch replenishment transfer" class="modal-input w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm" />
+            </div>
+            <div class="pt-4 flex justify-end gap-2 border-t border-slate-100 dark:border-slate-800 shrink-0">
+                <button type="button" onclick="closeModal('transferStockModal')" class="py-2.5 px-4 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition">Cancel</button>
+                <button type="submit" class="py-2.5 px-5 rounded-xl text-xs font-bold bg-sky-600 text-white hover:bg-sky-500 transition shadow-sm">Transfer Stock</button>
             </div>
         </form>
     </div>
@@ -754,6 +923,22 @@
         </div>
         <form method="post" action="/admin/inventory/equipment/create" class="modal-body overflow-y-auto flex-1 space-y-4 py-2">
             @Html.AntiForgeryToken()
+            <div>
+                <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">Branch *</label>
+                <select name="branchId" required class="modal-input w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:ring-1 focus:ring-amber-500">
+                    @if (Model.IsBranchLocked && Model.SelectedBranchId.HasValue)
+                    {
+                        <option value="@Model.SelectedBranchId.Value" selected>@selectedBranchName</option>
+                    }
+                    else
+                    {
+                        @foreach (var b in Model.Branches)
+                        {
+                            <option value="@b.Id" selected="@(Model.SelectedBranchId == b.Id)">@b.Name</option>
+                        }
+                    }
+                </select>
+            </div>
             <div class="grid grid-cols-2 gap-3">
                 <div class="min-w-0">
                     <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">Asset Tag *</label>
@@ -834,6 +1019,22 @@
         </div>
         <form id="editEquipmentForm" method="post" action="" class="modal-body overflow-y-auto flex-1 space-y-4 py-2">
             @Html.AntiForgeryToken()
+            <div>
+                <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">Branch *</label>
+                <select id="editEqBranchId" name="branchId" required class="modal-input w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:ring-1 focus:ring-amber-500">
+                    @if (Model.IsBranchLocked && Model.SelectedBranchId.HasValue)
+                    {
+                        <option value="@Model.SelectedBranchId.Value" selected>@selectedBranchName</option>
+                    }
+                    else
+                    {
+                        @foreach (var b in Model.Branches)
+                        {
+                            <option value="@b.Id">@b.Name</option>
+                        }
+                    }
+                </select>
+            </div>
             <div>
                 <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">Equipment Name *</label>
                 <input type="text" id="editEqName" name="name" required placeholder="e.g. Master Cordless Clipper" class="modal-input w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:ring-1 focus:ring-amber-500" />
@@ -1224,6 +1425,21 @@
         openModal('adjustStockModal');
     }
 
+    function openTransferModal(btn) {
+        const id = btn.getAttribute('data-id');
+        const name = btn.getAttribute('data-name');
+        const sku = btn.getAttribute('data-sku');
+        document.getElementById('transferStockForm').action = '/admin/inventory/products/' + id + '/transfer';
+        document.getElementById('transferProductTitle').innerText = name + ' (' + sku + ')';
+        document.getElementById('transferQtyInput').value = 1;
+        const fromSel = document.getElementById('transferFromBranch');
+        const toSel = document.getElementById('transferToBranch');
+        if (fromSel && toSel && toSel.options.length > 1 && fromSel.value === toSel.value) {
+            toSel.selectedIndex = (fromSel.selectedIndex + 1) % toSel.options.length;
+        }
+        openModal('transferStockModal');
+    }
+
     const adjustQtyInput = document.getElementById('adjustQuantityInput');
     if (adjustQtyInput) {
         adjustQtyInput.addEventListener('input', function () {
@@ -1315,7 +1531,7 @@
         document.getElementById('historyDrawer').classList.add('hidden');
     }
 
-    function openEditEquipmentModal(arg1, name, category, brandModel, serialNo, purchaseDate, cost, condition, status, interval, notes) {
+    function openEditEquipmentModal(arg1, name, category, brandModel, serialNo, purchaseDate, cost, condition, status, interval, notes, branchId) {
         let id = arg1;
         if (typeof arg1 === 'object' && arg1 !== null && arg1.getAttribute) {
             id = arg1.getAttribute('data-id');
@@ -1329,6 +1545,7 @@
             status = arg1.getAttribute('data-status');
             interval = arg1.getAttribute('data-interval');
             notes = arg1.getAttribute('data-notes');
+            branchId = arg1.getAttribute('data-branch-id');
         }
         document.getElementById('editEquipmentForm').action = '/admin/inventory/equipment/' + id + '/edit';
         document.getElementById('editEqName').value = name || '';
@@ -1338,6 +1555,11 @@
         document.getElementById('editEqCost').value = cost || '';
         document.getElementById('editEqInterval').value = interval || '30';
         document.getElementById('editEqNotes').value = notes || '';
+
+        const branchSelect = document.getElementById('editEqBranchId');
+        if (branchSelect && branchId) {
+            branchSelect.value = String(branchId);
+        }
 
         const condSelect = document.getElementById('editEqCondition');
         if (condSelect && condition) {

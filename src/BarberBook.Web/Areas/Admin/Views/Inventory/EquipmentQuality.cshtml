@@ -2,6 +2,9 @@
 @{
     ViewData["Title"] = "Equipment Quality Monitoring";
     var m = Model.Monitoring;
+    var branchQuery = Model.SelectedBranchId.HasValue ? $"&branchId={Model.SelectedBranchId.Value}" : "";
+    var branchQueryFirst = Model.SelectedBranchId.HasValue ? $"?branchId={Model.SelectedBranchId.Value}" : "";
+    var selectedBranchName = Model.Branches.FirstOrDefault(b => b.Id == Model.SelectedBranchId)?.Name ?? "All Branches";
 }
 
 <div class="space-y-6">
@@ -14,11 +17,27 @@
             </p>
         </div>
 
-        <div class="flex items-center gap-2">
-            <a href="/admin/inventory?tab=equipment" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition active:scale-95">
+        <div class="flex flex-wrap items-center gap-2">
+            @if (!Model.IsBranchLocked)
+            {
+                <form method="get" action="/admin/equipment/quality" class="inline-flex items-center gap-2">
+                    <select name="branchId" onchange="this.form.submit()" class="filter-control rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 py-2 px-3 text-xs font-bold">
+                        <option value="">All Branches</option>
+                        @foreach (var b in Model.Branches)
+                        {
+                            <option value="@b.Id" selected="@(Model.SelectedBranchId == b.Id)">@b.Name</option>
+                        }
+                    </select>
+                </form>
+            }
+            else if (Model.SelectedBranchId.HasValue)
+            {
+                <span class="px-3 py-2 rounded-xl text-xs font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">@selectedBranchName</span>
+            }
+            <a href="/admin/inventory?tab=equipment@(branchQuery)" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition active:scale-95">
                 &larr; Back to Equipment
             </a>
-            <a href="/admin/equipment/per-barber" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition active:scale-95">
+            <a href="/admin/equipment/per-barber@(branchQueryFirst)" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition active:scale-95">
                 Equipment per Barber
             </a>
         </div>
@@ -26,19 +45,19 @@
 
     <!-- Sub-Navigation Links for Inventory & Purchasing Modules -->
     <div class="flex flex-wrap items-center gap-2 pb-1 border-b border-slate-200 dark:border-slate-800 text-xs font-bold">
-        <a href="/admin/inventory?tab=products" class="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition active:scale-95">
+        <a href="/admin/inventory?tab=products@(branchQuery)" class="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition active:scale-95">
             Retail Products
         </a>
-        <a href="/admin/purchases" class="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition active:scale-95">
+        <a href="/admin/purchases@(branchQueryFirst)" class="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition active:scale-95">
             Buy (Purchases)
         </a>
-        <a href="/admin/product-sales" class="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition active:scale-95">
+        <a href="/admin/product-sales@(branchQueryFirst)" class="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition active:scale-95">
             Sell (Product Sales)
         </a>
-        <a href="/admin/inventory?tab=equipment" class="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition active:scale-95">
+        <a href="/admin/inventory?tab=equipment@(branchQuery)" class="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition active:scale-95">
             Equipment Assets
         </a>
-        <a href="/admin/equipment/per-barber" class="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition active:scale-95">
+        <a href="/admin/equipment/per-barber@(branchQueryFirst)" class="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition active:scale-95">
             Equipment per Barber
         </a>
         <span class="px-4 py-2 rounded-xl bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 shadow-xs font-bold">
@@ -141,8 +160,9 @@
                                         @Html.AntiForgeryToken()
                                         <input type="hidden" name="condition" value="Good" />
                                         <input type="hidden" name="notes" value="Inspection verified: tool sanitized and fully operational." />
-                                        <button type="submit" class="py-1 px-2.5 rounded-lg text-xs font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition active:scale-95" title="Quick log as Good & Sanitized">
-                                            ✓ Pass Inspection
+                                        <button type="submit" class="inline-flex items-center gap-1 py-1 px-2.5 rounded-lg text-xs font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition active:scale-95" title="Quick log as Good & Sanitized">
+                                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>
+                                            <span>Pass Inspection</span>
                                         </button>
                                     </form>
                                     <button type="button"

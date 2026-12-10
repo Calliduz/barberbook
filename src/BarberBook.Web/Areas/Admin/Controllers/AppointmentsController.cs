@@ -2,6 +2,7 @@ using BarberBook.Data;
 using BarberBook.Web.Common;
 using BarberBook.Web.Models.Admin;
 using BarberBook.Web.Models.Customer;
+using BarberBook.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -10,19 +11,22 @@ using NodaTime;
 namespace BarberBook.Web.Areas.Admin.Controllers;
 
 [Area("Admin")]
-[Authorize(Roles = "Admin")]
+[Authorize(Roles = AppRoles.Management)]
 public class AppointmentsController : Controller
 {
     private readonly BarberBookDbContext _dbContext;
+    private readonly IBranchScopeService _branchScopeService;
     private readonly IClock _clock;
     private readonly DateTimeZone _zone;
 
     public AppointmentsController(
         BarberBookDbContext dbContext,
+        IBranchScopeService branchScopeService,
         IClock clock,
         DateTimeZone? zone = null)
     {
         _dbContext = dbContext;
+        _branchScopeService = branchScopeService;
         _clock = clock;
         _zone = zone ?? DateTimeZoneProviders.Tzdb["Asia/Manila"];
     }
@@ -33,7 +37,10 @@ public class AppointmentsController : Controller
         [FromQuery] string? status,
         CancellationToken cancellationToken)
     {
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, null, cancellationToken);
+
         var rawServices = await _dbContext.Services
+            .AsNoTracking()
             .Where(s => s.IsActive)
             .OrderBy(s => s.Name)
             .ToListAsync(cancellationToken);
@@ -43,6 +50,7 @@ public class AppointmentsController : Controller
             {
                 Id = s.Id,
                 Name = s.Name,
+                Category = s.Category,
                 Description = s.Description,
                 Price = s.Price,
                 FormattedPrice = FormattingHelpers.FormatPeso(s.Price),
@@ -51,9 +59,15 @@ public class AppointmentsController : Controller
             .ToList();
 
         var activeUserIds = await _dbContext.Users.AsNoTracking().Where(u => u.IsActive).Select(u => u.Id).ToListAsync(cancellationToken);
-        var barbers = await _dbContext.Barbers
+        var barbersQuery = _dbContext.Barbers
             .AsNoTracking()
-            .Where(b => b.IsActive && activeUserIds.Contains(b.UserId))
+            .Where(b => b.IsActive && activeUserIds.Contains(b.UserId));
+        if (scopedBranchId.HasValue)
+        {
+            barbersQuery = barbersQuery.Where(b => b.BranchId == scopedBranchId.Value);
+        }
+
+        var barbers = await barbersQuery
             .OrderBy(b => b.DisplayName)
             .Select(b => new PublicBarberDto
             {
@@ -61,12 +75,18 @@ public class AppointmentsController : Controller
                 DisplayName = b.DisplayName,
                 Bio = b.Bio,
                 PhotoUrl = b.PhotoUrl,
-                Specialties = b.Specialties
+                Specialties = b.Specialties,
+                BranchId = b.BranchId
             })
             .ToListAsync(cancellationToken);
 
-        var branches = await _dbContext.Branches
-            .Where(br => br.IsActive)
+        var branchesQuery = _dbContext.Branches.Where(br => br.IsActive);
+        if (scopedBranchId.HasValue)
+        {
+            branchesQuery = branchesQuery.Where(br => br.Id == scopedBranchId.Value);
+        }
+
+        var branches = await branchesQuery
             .OrderBy(br => br.Name)
             .Select(br => new AdminBranchItemDto
             {
@@ -115,7 +135,10 @@ public class AppointmentsController : Controller
     [HttpGet("admin/appointments/history")]
     public async Task<IActionResult> History(CancellationToken cancellationToken)
     {
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, null, cancellationToken);
+
         var rawServices = await _dbContext.Services
+            .AsNoTracking()
             .OrderBy(s => s.Name)
             .ToListAsync(cancellationToken);
 
@@ -124,6 +147,7 @@ public class AppointmentsController : Controller
             {
                 Id = s.Id,
                 Name = s.Name,
+                Category = s.Category,
                 Description = s.Description,
                 Price = s.Price,
                 FormattedPrice = FormattingHelpers.FormatPeso(s.Price),
@@ -131,7 +155,13 @@ public class AppointmentsController : Controller
             })
             .ToList();
 
-        var barbers = await _dbContext.Barbers
+        var barbersQuery = _dbContext.Barbers.AsQueryable();
+        if (scopedBranchId.HasValue)
+        {
+            barbersQuery = barbersQuery.Where(b => b.BranchId == scopedBranchId.Value);
+        }
+
+        var barbers = await barbersQuery
             .OrderBy(b => b.DisplayName)
             .Select(b => new PublicBarberDto
             {
@@ -139,15 +169,21 @@ public class AppointmentsController : Controller
                 DisplayName = b.DisplayName,
                 Bio = b.Bio,
                 PhotoUrl = b.PhotoUrl,
-                Specialties = b.Specialties
+                Specialties = b.Specialties,
+                BranchId = b.BranchId
             })
             .ToListAsync(cancellationToken);
 
         var todayInManila = _clock.GetCurrentInstant().InZone(_zone).Date;
         var todayStr = todayInManila.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
-        var branches = await _dbContext.Branches
-            .Where(br => br.IsActive)
+        var branchesQuery = _dbContext.Branches.Where(br => br.IsActive);
+        if (scopedBranchId.HasValue)
+        {
+            branchesQuery = branchesQuery.Where(br => br.Id == scopedBranchId.Value);
+        }
+
+        var branches = await branchesQuery
             .OrderBy(br => br.Name)
             .Select(br => new AdminBranchItemDto
             {

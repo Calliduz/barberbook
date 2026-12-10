@@ -2,6 +2,7 @@ using System.Globalization;
 using BarberBook.Data;
 using BarberBook.Data.Enums;
 using BarberBook.Web.Common;
+using BarberBook.Web.Models.Admin;
 using BarberBook.Web.Models.Reports;
 using BarberBook.Web.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -13,27 +14,30 @@ using NodaTime.Text;
 namespace BarberBook.Web.Areas.Admin.Controllers;
 
 [Area("Admin")]
-[Authorize(Roles = "Admin,Barber")]
+[Authorize(Roles = AppRoles.ManagementAndBarber)]
 public class ReportsController : Controller
 {
     private readonly IReportingService _reportingService;
+    private readonly IBranchScopeService _branchScopeService;
     private readonly BarberBookDbContext _dbContext;
     private readonly IClock _clock;
     private readonly DateTimeZone _zone;
 
     public ReportsController(
         IReportingService reportingService,
+        IBranchScopeService branchScopeService,
         BarberBookDbContext dbContext,
         IClock clock,
         DateTimeZone? zone = null)
     {
         _reportingService = reportingService;
+        _branchScopeService = branchScopeService;
         _dbContext = dbContext;
         _clock = clock;
         _zone = zone ?? DateTimeZoneProviders.Tzdb["Asia/Manila"];
     }
 
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = AppRoles.Management)]
     [HttpGet("admin/reports")]
     public async Task<IActionResult> Index(
         [FromQuery] string tab = "daily",
@@ -44,13 +48,29 @@ public class ReportsController : Controller
         [FromQuery] int? barberId = null,
         [FromQuery] int? customerId = null,
         [FromQuery] string? startDate = null,
-        [FromQuery] string? endDate = null)
+        [FromQuery] string? endDate = null,
+        [FromQuery] int? branchId = null,
+        [FromQuery] string? movementType = null)
     {
+        var activeTab = tab.ToLowerInvariant();
+        if (activeTab == "branches" && !User.IsBrandWide())
+        {
+            return Forbid();
+        }
+
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
+        var branches = await _dbContext.Branches
+            .AsNoTracking()
+            .Where(b => b.IsActive)
+            .OrderBy(b => b.Name)
+            .Select(b => new BranchOptionDto { Id = b.Id, Name = b.Name })
+            .ToListAsync();
+
         var now = _clock.GetCurrentInstant();
         var localNow = now.InZone(_zone);
         var today = localNow.Date;
 
-        // Parse date for daily view (fallback to today, or if seed day available fallback cleanly)
+        // Parse date for daily/manifest view
         LocalDate selectedDate = today;
         if (!string.IsNullOrEmpty(date) && LocalDatePattern.Iso.Parse(date).TryGetValue(today, out var parsedDate))
         {
@@ -82,15 +102,19 @@ public class ReportsController : Controller
             parsedEnd = eDate;
         }
 
-        var normalizedTab = string.IsNullOrWhiteSpace(tab) ? "daily" : tab.Trim().ToLowerInvariant();
-        if (normalizedTab is not ("daily" or "weekly" or "monthly" or "yearly" or "customers" or "barbers"))
+        var normalizedTab = string.IsNullOrWhiteSpace(activeTab) ? "daily" : activeTab.Trim();
+        if (normalizedTab is not ("daily" or "weekly" or "monthly" or "yearly" or "manifest" or "inventory" or "equipment" or "branches" or "customers" or "barbers"))
         {
             normalizedTab = "daily";
         }
 
-        // Load dropdown lists only on tabs that render customer/barber pickers
+        // Load dropdown lists only on tabs that render barber or customer pickers
         var barbers = normalizedTab == "barbers"
-            ? await _dbContext.Barbers.AsNoTracking().OrderBy(b => b.DisplayName).ToListAsync()
+            ? await (scopedBranchId.HasValue
+                    ? _dbContext.Barbers.AsNoTracking().Where(b => b.BranchId == scopedBranchId.Value)
+                    : _dbContext.Barbers.AsNoTracking())
+                .OrderBy(b => b.DisplayName)
+                .ToListAsync()
             : new List<BarberBook.Data.Entities.Barber>();
 
         var customers = normalizedTab == "customers"
@@ -98,11 +122,13 @@ public class ReportsController : Controller
             : new List<BarberBook.Data.Entities.ApplicationUser>();
 
         var effectiveCustomerId = customerId ?? customers.FirstOrDefault()?.Id ?? 0;
-        var effectiveBarberId = barberId ?? barbers.FirstOrDefault()?.Id ?? 0;
+        var effectiveBarberId = barberId.HasValue && (normalizedTab != "barbers" || barbers.Any(b => b.Id == barberId.Value))
+            ? barberId.Value
+            : barbers.FirstOrDefault()?.Id ?? 0;
 
-        // Compute only the active tab's report so switch latency stays low (RP-1..RP-4)
+        // Compute only the active tab's report so switch latency stays low (RP-1..RP-8)
         var dailyReport = normalizedTab == "daily"
-            ? await _reportingService.GetDailySalesAsync(selectedDate)
+            ? await _reportingService.GetDailySalesAsync(selectedDate, scopedBranchId)
             : new DailySalesReportDto();
 
         var weeklyReport = normalizedTab == "weekly"
@@ -110,7 +136,7 @@ public class ReportsController : Controller
             : new WeeklySalesReportDto();
 
         var monthlyReport = normalizedTab == "monthly"
-            ? await _reportingService.GetMonthlySalesAsync(selectedYear, selectedMonth)
+            ? await _reportingService.GetMonthlySalesAsync(selectedYear, selectedMonth, scopedBranchId)
             : new MonthlySalesReportDto();
 
         var yearlyReport = normalizedTab == "yearly"
@@ -125,6 +151,27 @@ public class ReportsController : Controller
             ? await _reportingService.GetBarberTransactionsAsync(effectiveBarberId, parsedStart, parsedEnd)
             : new BarberTransactionsReportDto();
 
+        // 5. End-of-Day Manifest (V1)
+        var manifest = normalizedTab == "manifest"
+            ? await _reportingService.GetEndOfDayManifestAsync(selectedDate, scopedBranchId)
+            : new EndOfDayManifestDto();
+
+        // 6. Inventory Report (V1)
+        var inventoryReport = normalizedTab == "inventory"
+            ? await _reportingService.GetInventoryReportAsync(scopedBranchId, parsedStart, parsedEnd, movementType)
+            : new InventoryReportDto();
+
+        // 7. Equipment Report (V1)
+        var equipmentReport = normalizedTab == "equipment"
+            ? await _reportingService.GetEquipmentReportAsync(scopedBranchId)
+            : new EquipmentReportDto();
+
+        // 8. Branch Comparison (Owner/Admin only, V1)
+        var canCompare = User.IsBrandWide();
+        var branchComparison = normalizedTab == "branches" && canCompare
+            ? await _reportingService.GetBranchComparisonAsync(parsedStart, parsedEnd)
+            : new BranchComparisonReportDto();
+
         var model = new AdminReportsViewModel
         {
             ActiveTab = normalizedTab,
@@ -138,6 +185,11 @@ public class ReportsController : Controller
             SelectedCustomerId = effectiveCustomerId,
             StartDateString = parsedStart?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             EndDateString = parsedEnd?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            MovementType = movementType,
+            Branches = branches,
+            SelectedBranchId = scopedBranchId,
+            IsBranchLocked = User.IsBranchManager(),
+            CanViewBranchComparison = canCompare,
             Barbers = barbers,
             Customers = customers,
             DailyReport = dailyReport,
@@ -145,13 +197,37 @@ public class ReportsController : Controller
             MonthlyReport = monthlyReport,
             YearlyReport = yearlyReport,
             CustomerReport = customerReport,
-            BarberReport = barberReport
+            BarberReport = barberReport,
+            Manifest = manifest,
+            InventoryReport = inventoryReport,
+            EquipmentReport = equipmentReport,
+            BranchComparison = branchComparison
         };
 
         return View(model);
     }
 
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = AppRoles.Management)]
+    [HttpPost("admin/reports/manifest/cash-count")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveManifestCashCount([FromForm] SaveDailyCashCountRequest request)
+    {
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, request.BranchId);
+        request.BranchId = scopedBranchId;
+
+        var userId = User.GetUserId();
+        var saved = await _reportingService.SaveDailyCashCountAsync(request, userId);
+
+        TempData["SuccessMessage"] = $"Cash drawer count reconciled: {saved.FormattedActualCashCounted} counted (Variance: {saved.FormattedVariance}).";
+        return RedirectToAction(nameof(Index), new
+        {
+            tab = "manifest",
+            date = request.Date,
+            branchId = scopedBranchId
+        });
+    }
+
+    [Authorize(Roles = AppRoles.Management)]
     [HttpGet("admin/reports/export")]
     public async Task<IActionResult> Export(
         [FromQuery] string tab = "daily",
@@ -160,12 +236,26 @@ public class ReportsController : Controller
         [FromQuery] int? year = null,
         [FromQuery] int? month = null,
         [FromQuery] int? barberId = null,
-        [FromQuery] int? customerId = null)
+        [FromQuery] int? customerId = null,
+        [FromQuery] string? startDate = null,
+        [FromQuery] string? endDate = null,
+        [FromQuery] int? branchId = null,
+        [FromQuery] string? movementType = null)
     {
+        var activeTab = tab.ToLowerInvariant();
+        if (activeTab == "branches" && !User.IsBrandWide())
+        {
+            return Forbid();
+        }
+
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
         var localNow = _clock.GetCurrentInstant().InZone(_zone).Date;
         var sb = new System.Text.StringBuilder();
 
-        if (tab == "weekly")
+        LocalDate? parsedStart = !string.IsNullOrEmpty(startDate) && LocalDatePattern.Iso.Parse(startDate).TryGetValue(localNow, out var sDate) ? sDate : null;
+        LocalDate? parsedEnd = !string.IsNullOrEmpty(endDate) && LocalDatePattern.Iso.Parse(endDate).TryGetValue(localNow, out var eDate) ? eDate : null;
+
+        if (activeTab == "weekly")
         {
             LocalDate selectedWeekDate = localNow;
             if (!string.IsNullOrEmpty(weekDate) && LocalDatePattern.Iso.Parse(weekDate).TryGetValue(localNow, out var parsedW))
@@ -188,7 +278,7 @@ public class ReportsController : Controller
             var bytes = System.Text.Encoding.UTF8.GetBytes(sb.ToString());
             return File(bytes, "text/csv", $"weekly-sales-{weekly.WeekStartDate:yyyy-MM-dd}-to-{weekly.WeekEndDate:yyyy-MM-dd}.csv");
         }
-        else if (tab == "yearly")
+        else if (activeTab == "yearly")
         {
             int selectedYear = year ?? localNow.Year;
             var yearly = await _reportingService.GetYearlySalesAsync(selectedYear);
@@ -203,11 +293,11 @@ public class ReportsController : Controller
             var bytes = System.Text.Encoding.UTF8.GetBytes(sb.ToString());
             return File(bytes, "text/csv", $"yearly-sales-{selectedYear}.csv");
         }
-        else if (tab == "monthly")
+        else if (activeTab == "monthly")
         {
             int selectedYear = year ?? localNow.Year;
             int selectedMonth = month ?? localNow.Month;
-            var monthly = await _reportingService.GetMonthlySalesAsync(selectedYear, selectedMonth);
+            var monthly = await _reportingService.GetMonthlySalesAsync(selectedYear, selectedMonth, scopedBranchId);
 
             sb.AppendLine("Date,CompletedCount,ServiceSales,ProductSales,GrandTotal");
             foreach (var item in monthly.DailyTotals)
@@ -216,8 +306,57 @@ public class ReportsController : Controller
             }
             sb.AppendLine($"\"TOTAL\",{monthly.CompletedCount},{monthly.TotalSales:F2},{monthly.ProductSales:F2},{monthly.GrandTotal:F2}");
 
-            var bytes = System.Text.Encoding.UTF8.GetBytes(sb.ToString());
-            return File(bytes, "text/csv", $"monthly-sales-{selectedYear}-{selectedMonth:D2}.csv");
+            return File(System.Text.Encoding.UTF8.GetBytes(sb.ToString()), "text/csv", $"monthly-sales-{selectedYear}-{selectedMonth:D2}.csv");
+        }
+        else if (activeTab == "manifest")
+        {
+            var selectedDate = !string.IsNullOrEmpty(date) && LocalDatePattern.Iso.Parse(date).TryGetValue(localNow, out var pd) ? pd : localNow;
+            var manifest = await _reportingService.GetEndOfDayManifestAsync(selectedDate, scopedBranchId);
+
+            sb.AppendLine("Section,Label,Count,Amount");
+            sb.AppendLine($"Summary,Services,{manifest.CompletedServicesCount},{manifest.ServiceRevenue:F2}");
+            sb.AppendLine($"Summary,Products,{manifest.ProductSalesCount},{manifest.ProductRevenue:F2}");
+            sb.AppendLine($"Summary,Discounts,,{manifest.TotalDiscounts:F2}");
+            sb.AppendLine($"Summary,GrandTotal,,{manifest.GrandTotal:F2}");
+            sb.AppendLine($"CashReconciliation,ExpectedCash,,{manifest.CashReconciliation.ExpectedCash:F2}");
+            sb.AppendLine($"CashReconciliation,ActualCounted,,{manifest.CashReconciliation.ActualCashCounted:F2}");
+            sb.AppendLine($"CashReconciliation,Variance,,{manifest.CashReconciliation.Variance:F2}");
+            foreach (var pm in manifest.PaymentBreakdown)
+            {
+                sb.AppendLine($"PaymentMethod,\"{pm.Method.Replace("\"", "\"\"")}\",{pm.TransactionCount},{pm.TotalAmount:F2}");
+            }
+
+            return File(System.Text.Encoding.UTF8.GetBytes(sb.ToString()), "text/csv", $"eod-manifest-{selectedDate:yyyy-MM-dd}.csv");
+        }
+        else if (activeTab == "inventory")
+        {
+            var inv = await _reportingService.GetInventoryReportAsync(scopedBranchId, parsedStart, parsedEnd, movementType);
+            sb.AppendLine("SKU,Product,Category,CurrentStock,ReorderLevel,Status,CostValue,RetailValue");
+            foreach (var row in inv.StockSummary)
+            {
+                sb.AppendLine($"\"{row.Sku}\",\"{row.Name.Replace("\"", "\"\"")}\",\"{row.Category.Replace("\"", "\"\"")}\",{row.CurrentStock},{row.ReorderLevel},\"{(row.IsLowStock ? "Low Stock" : "Healthy")}\",{row.CostValue:F2},{row.RetailValue:F2}");
+            }
+            return File(System.Text.Encoding.UTF8.GetBytes(sb.ToString()), "text/csv", $"inventory-report-{localNow:yyyy-MM-dd}.csv");
+        }
+        else if (activeTab == "equipment")
+        {
+            var eq = await _reportingService.GetEquipmentReportAsync(scopedBranchId);
+            sb.AppendLine("AssetTag,Name,Category,Branch,Condition,Status,AssignedBarber,NextCheckDue,Flags");
+            foreach (var row in eq.FlaggedItems)
+            {
+                sb.AppendLine($"\"{row.AssetTag}\",\"{row.Name.Replace("\"", "\"\"")}\",\"{row.Category.Replace("\"", "\"\"")}\",\"{row.BranchName.Replace("\"", "\"\"")}\",\"{row.Condition}\",\"{row.Status}\",\"{(row.AssignedBarber ?? "Unassigned").Replace("\"", "\"\"")}\",\"{row.NextCheckDue ?? "-"}\",\"{row.FlagSummary.Replace("\"", "\"\"")}\"");
+            }
+            return File(System.Text.Encoding.UTF8.GetBytes(sb.ToString()), "text/csv", $"equipment-report-{localNow:yyyy-MM-dd}.csv");
+        }
+        else if (activeTab == "branches")
+        {
+            var comp = await _reportingService.GetBranchComparisonAsync(parsedStart, parsedEnd);
+            sb.AppendLine("Branch,CompletedBookings,ServiceRevenue,ProductRevenue,GrandTotal,ActiveBarbers,LowStockItems,FlaggedEquipment");
+            foreach (var b in comp.Branches)
+            {
+                sb.AppendLine($"\"{b.BranchName.Replace("\"", "\"\"")}\",{b.CompletedBookings},{b.ServiceRevenue:F2},{b.ProductRevenue:F2},{b.GrandTotal:F2},{b.ActiveBarbersCount},{b.LowStockCount},{b.FlaggedEquipmentCount}");
+            }
+            return File(System.Text.Encoding.UTF8.GetBytes(sb.ToString()), "text/csv", $"branch-comparison-{localNow:yyyy-MM-dd}.csv");
         }
         else
         {
@@ -227,7 +366,7 @@ public class ReportsController : Controller
                 selectedDate = parsedDate;
             }
 
-            var daily = await _reportingService.GetDailySalesAsync(selectedDate);
+            var daily = await _reportingService.GetDailySalesAsync(selectedDate, scopedBranchId);
             sb.AppendLine("No,Time,Customer,Barber,Service,Amount");
             foreach (var item in daily.Items)
             {
@@ -237,8 +376,7 @@ public class ReportsController : Controller
             sb.AppendLine($",,,,\"Product Total\",{daily.ProductSales.Total:F2}");
             sb.AppendLine($",,,,\"Grand Total\",{daily.GrandTotal:F2}");
 
-            var bytes = System.Text.Encoding.UTF8.GetBytes(sb.ToString());
-            return File(bytes, "text/csv", $"daily-sales-{selectedDate:yyyy-MM-dd}.csv");
+            return File(System.Text.Encoding.UTF8.GetBytes(sb.ToString()), "text/csv", $"daily-sales-{selectedDate:yyyy-MM-dd}.csv");
         }
     }
 
@@ -247,11 +385,12 @@ public class ReportsController : Controller
     /// <summary>
     /// RP-1: REST API endpoint for Daily Sales report
     /// </summary>
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = AppRoles.Management)]
     [HttpGet("api/admin/reports/daily")]
     [HttpGet("api/reports/daily")]
-    public async Task<IActionResult> ApiDailySales([FromQuery] string? date = null)
+    public async Task<IActionResult> ApiDailySales([FromQuery] string? date = null, [FromQuery] int? branchId = null)
     {
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
         var localNow = _clock.GetCurrentInstant().InZone(_zone).Date;
         var targetDate = localNow;
         if (!string.IsNullOrEmpty(date) && LocalDatePattern.Iso.Parse(date).TryGetValue(localNow, out var parsed))
@@ -259,31 +398,113 @@ public class ReportsController : Controller
             targetDate = parsed;
         }
 
-        var report = await _reportingService.GetDailySalesAsync(targetDate);
+        var report = await _reportingService.GetDailySalesAsync(targetDate, scopedBranchId);
         return Ok(report);
     }
 
     /// <summary>
     /// RP-2: REST API endpoint for Monthly Sales report
     /// </summary>
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = AppRoles.Management)]
     [HttpGet("api/admin/reports/monthly")]
     [HttpGet("api/reports/monthly")]
-    public async Task<IActionResult> ApiMonthlySales([FromQuery] int? year = null, [FromQuery] int? month = null)
+    public async Task<IActionResult> ApiMonthlySales([FromQuery] int? year = null, [FromQuery] int? month = null, [FromQuery] int? branchId = null)
     {
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
         var localNow = _clock.GetCurrentInstant().InZone(_zone).Date;
         int targetYear = year ?? localNow.Year;
         int targetMonth = month ?? localNow.Month;
         if (targetMonth < 1 || targetMonth > 12) targetMonth = localNow.Month;
 
-        var report = await _reportingService.GetMonthlySalesAsync(targetYear, targetMonth);
+        var report = await _reportingService.GetMonthlySalesAsync(targetYear, targetMonth, scopedBranchId);
+        return Ok(report);
+    }
+
+    /// <summary>
+    /// RP-5 (V1): REST API endpoint for End-of-Day Sales Manifest
+    /// </summary>
+    [Authorize(Roles = AppRoles.Management)]
+    [HttpGet("api/admin/reports/manifest")]
+    public async Task<IActionResult> ApiEndOfDayManifest([FromQuery] string? date = null, [FromQuery] int? branchId = null)
+    {
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
+        var localNow = _clock.GetCurrentInstant().InZone(_zone).Date;
+        var targetDate = !string.IsNullOrEmpty(date) && LocalDatePattern.Iso.Parse(date).TryGetValue(localNow, out var parsed)
+            ? parsed
+            : localNow;
+
+        var report = await _reportingService.GetEndOfDayManifestAsync(targetDate, scopedBranchId);
+        return Ok(report);
+    }
+
+    /// <summary>
+    /// RP-5 (V1): REST API endpoint for saving manual cash count reconciliation
+    /// </summary>
+    [Authorize(Roles = AppRoles.Management)]
+    [HttpPost("api/admin/reports/manifest/cash-count")]
+    public async Task<IActionResult> ApiSaveCashCount([FromBody] SaveDailyCashCountRequest request)
+    {
+        if (request == null)
+        {
+            return BadRequest(new ApiErrorResponse("BAD_REQUEST", "Request body is required."));
+        }
+
+        request.BranchId = await _branchScopeService.GetScopedBranchIdAsync(User, request.BranchId);
+        var saved = await _reportingService.SaveDailyCashCountAsync(request, User.GetUserId());
+        return Ok(saved);
+    }
+
+    /// <summary>
+    /// RP-6 (V1): REST API endpoint for Inventory Movement & Low-Stock Report
+    /// </summary>
+    [Authorize(Roles = AppRoles.Management)]
+    [HttpGet("api/admin/reports/inventory")]
+    public async Task<IActionResult> ApiInventoryReport(
+        [FromQuery] int? branchId = null,
+        [FromQuery] string? startDate = null,
+        [FromQuery] string? endDate = null,
+        [FromQuery] string? movementType = null)
+    {
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
+        var localNow = _clock.GetCurrentInstant().InZone(_zone).Date;
+        LocalDate? sDate = !string.IsNullOrEmpty(startDate) && LocalDatePattern.Iso.Parse(startDate).TryGetValue(localNow, out var ps) ? ps : null;
+        LocalDate? eDate = !string.IsNullOrEmpty(endDate) && LocalDatePattern.Iso.Parse(endDate).TryGetValue(localNow, out var pe) ? pe : null;
+
+        var report = await _reportingService.GetInventoryReportAsync(scopedBranchId, sDate, eDate, movementType);
+        return Ok(report);
+    }
+
+    /// <summary>
+    /// RP-7 (V1): REST API endpoint for Equipment Status & Maintenance Report
+    /// </summary>
+    [Authorize(Roles = AppRoles.Management)]
+    [HttpGet("api/admin/reports/equipment")]
+    public async Task<IActionResult> ApiEquipmentReport([FromQuery] int? branchId = null)
+    {
+        var scopedBranchId = await _branchScopeService.GetScopedBranchIdAsync(User, branchId);
+        var report = await _reportingService.GetEquipmentReportAsync(scopedBranchId);
+        return Ok(report);
+    }
+
+    /// <summary>
+    /// RP-8 (V1): REST API endpoint for Consolidated Branch Comparison (Owner/Admin only)
+    /// </summary>
+    [Authorize(Roles = AppRoles.BrandWide)]
+    [HttpGet("api/admin/reports/branch-comparison")]
+    public async Task<IActionResult> ApiBranchComparison([FromQuery] string? startDate = null, [FromQuery] string? endDate = null)
+    {
+        var localNow = _clock.GetCurrentInstant().InZone(_zone).Date;
+        LocalDate? sDate = !string.IsNullOrEmpty(startDate) && LocalDatePattern.Iso.Parse(startDate).TryGetValue(localNow, out var ps) ? ps : null;
+        LocalDate? eDate = !string.IsNullOrEmpty(endDate) && LocalDatePattern.Iso.Parse(endDate).TryGetValue(localNow, out var pe) ? pe : null;
+
+        var report = await _reportingService.GetBranchComparisonAsync(sDate, eDate);
         return Ok(report);
     }
 
     /// <summary>
     /// REST API endpoint for Weekly Sales report
     /// </summary>
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = AppRoles.Management)]
     [HttpGet("api/admin/reports/weekly")]
     [HttpGet("api/reports/weekly")]
     public async Task<IActionResult> ApiWeeklySales([FromQuery] string? date = null, [FromQuery] string? weekDate = null)
@@ -303,7 +524,7 @@ public class ReportsController : Controller
     /// <summary>
     /// REST API endpoint for Yearly Sales report
     /// </summary>
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = AppRoles.Management)]
     [HttpGet("api/admin/reports/yearly")]
     [HttpGet("api/reports/yearly")]
     public async Task<IActionResult> ApiYearlySales([FromQuery] int? year = null)
@@ -318,7 +539,7 @@ public class ReportsController : Controller
     /// <summary>
     /// RP-3: REST API endpoint for Customer Transactions
     /// </summary>
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = AppRoles.Management)]
     [HttpGet("api/admin/reports/customers/{customerId:int}")]
     [HttpGet("api/reports/customers/{customerId:int}")]
     public async Task<IActionResult> ApiCustomerTransactions(
@@ -345,9 +566,9 @@ public class ReportsController : Controller
 
     /// <summary>
     /// RP-4, BF-5: REST API endpoint for Barber Transactions.
-    /// Admins can read any barber's transactions; barbers can read only their own.
+    /// Admins/Owners/Managers can read transactions (scoped for Managers); barbers can read only their own.
     /// </summary>
-    [Authorize(Roles = "Admin,Barber")]
+    [Authorize(Roles = AppRoles.ManagementAndBarber)]
     [HttpGet("api/admin/reports/barbers/{barberId:int}")]
     [HttpGet("api/reports/barbers/{barberId:int}")]
     public async Task<IActionResult> ApiBarberTransactions(
@@ -355,14 +576,19 @@ public class ReportsController : Controller
         [FromQuery] string? startDate = null,
         [FromQuery] string? endDate = null)
     {
+        var barber = await _dbContext.Barbers.FirstOrDefaultAsync(b => b.Id == barberId);
+
         if (User.IsInRole("Barber"))
         {
             var userId = User.GetUserId();
-            var barber = await _dbContext.Barbers.FirstOrDefaultAsync(b => b.UserId == userId);
-            if (barber == null || barber.Id != barberId)
+            if (barber == null || barber.UserId != userId)
             {
                 return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN", "A barber can read only their own transactions."));
             }
+        }
+        else if (barber != null && !await _branchScopeService.CanAccessBranchAsync(User, barber.BranchId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse("FORBIDDEN_BRANCH", "Managers can read only barbers in their assigned branch."));
         }
 
         var localNow = _clock.GetCurrentInstant().InZone(_zone).Date;
@@ -398,6 +624,12 @@ public class AdminReportsViewModel
     public int SelectedCustomerId { get; set; }
     public string? StartDateString { get; set; }
     public string? EndDateString { get; set; }
+    public string? MovementType { get; set; }
+
+    public List<BranchOptionDto> Branches { get; set; } = new();
+    public int? SelectedBranchId { get; set; }
+    public bool IsBranchLocked { get; set; }
+    public bool CanViewBranchComparison { get; set; }
 
     public List<BarberBook.Data.Entities.Barber> Barbers { get; set; } = new();
     public List<BarberBook.Data.Entities.ApplicationUser> Customers { get; set; } = new();
@@ -408,4 +640,9 @@ public class AdminReportsViewModel
     public YearlySalesReportDto YearlyReport { get; set; } = new();
     public CustomerTransactionsReportDto CustomerReport { get; set; } = new();
     public BarberTransactionsReportDto BarberReport { get; set; } = new();
+
+    public EndOfDayManifestDto Manifest { get; set; } = new();
+    public InventoryReportDto InventoryReport { get; set; } = new();
+    public EquipmentReportDto EquipmentReport { get; set; } = new();
+    public BranchComparisonReportDto BranchComparison { get; set; } = new();
 }

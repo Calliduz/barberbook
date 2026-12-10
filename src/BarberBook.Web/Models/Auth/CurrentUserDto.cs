@@ -19,6 +19,12 @@ public class CurrentUserDto
     [JsonPropertyName("role")]
     public string Role { get; set; } = string.Empty;
 
+    [JsonPropertyName("branch_id")]
+    public int? BranchId { get; set; }
+
+    [JsonPropertyName("branch_name")]
+    public string? BranchName { get; set; }
+
     [JsonPropertyName("is_active")]
     public bool IsActive { get; set; }
 }

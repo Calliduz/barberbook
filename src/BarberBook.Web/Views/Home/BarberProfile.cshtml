@@ -4,6 +4,7 @@
     var upcomingDaysOff = ViewData["UpcomingDaysOff"] as List<BarberBook.Data.Entities.DayOff> ?? new List<BarberBook.Data.Entities.DayOff>();
     string[] dayNames = new[] { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
     var photoUrl = BarberBook.Web.Common.ImageHelpers.GetBarberImage(Model.DisplayName, Model.PhotoUrl);
+    string telHref = new string((Model.Branch?.PhoneNumber ?? string.Empty).Where(c => char.IsDigit(c) || c == '+').ToArray());
 }
 
 <div class="max-w-4xl mx-auto py-6 space-y-8">
@@ -23,10 +24,6 @@
                 <img src="@photoUrl" alt="@Model.DisplayName" class="h-24 w-24 object-cover object-top group-hover:scale-105 transition-transform duration-200" />
             </div>
             <div>
-                <div class="inline-flex items-center gap-2 mb-1 px-2.5 py-0.5 rounded-full bg-slate-900 border border-amber-500/30 text-amber-300 text-[10px] font-bold">
-                    <div class="barber-pole-icon" style="height: 12px; width: 7px;"></div>
-                    <span>MASTER ARTISAN</span>
-                </div>
                 <h1 class="text-3xl font-serif font-black text-slate-900 dark:text-white tracking-tight">@Model.DisplayName</h1>
                 <p class="text-xs text-amber-800 dark:text-amber-400 font-bold uppercase tracking-wider mt-0.5">
                     @(string.IsNullOrWhiteSpace(Model.Specialties) ? "Master Barber" : Model.Specialties)
@@ -40,8 +37,8 @@
                         </span>
                     </div>
                 }
-                <div class="mt-2.5 flex items-center text-xs text-slate-500 dark:text-slate-400 gap-1.5 font-medium">
-                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                <div class="mt-2.5 flex items-center text-xs text-slate-600 dark:text-slate-400 gap-1.5 font-medium">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
                     <span>Accepting Appointments</span>
                 </div>
             </div>
@@ -73,8 +70,8 @@
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" /></svg>
                     </div>
                     <div>
-                        <h3 class="text-xl font-serif font-bold text-slate-900 dark:text-white">@Model.Branch.Name</h3>
-                        <p class="text-xs text-slate-500 dark:text-slate-400">Master Barber Station &bull; Metro Manila</p>
+                        <h2 class="text-xl font-serif font-bold text-slate-900 dark:text-white">@Model.Branch.Name</h2>
+                        <p class="text-xs text-slate-600 dark:text-slate-400">Master Barber Station &bull; Metro Manila</p>
                     </div>
                 </div>
                 <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
@@ -84,16 +81,23 @@
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 text-xs">
                 <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60">
-                    <span class="text-slate-400 uppercase text-[10px] font-bold block mb-1">Address</span>
+                    <span class="text-slate-600 dark:text-slate-400 uppercase text-[10px] font-bold block mb-1">Address</span>
                     <p class="font-semibold text-slate-800 dark:text-slate-200">@Model.Branch.Address</p>
                 </div>
                 <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60">
-                    <span class="text-slate-400 uppercase text-[10px] font-bold block mb-1">Parlor Hours</span>
-                    <p class="font-semibold text-slate-800 dark:text-slate-200 font-mono">@FormattingHelpers.FormatTime12h(Model.Branch.OpeningTime) &ndash; @FormattingHelpers.FormatTime12h(Model.Branch.ClosingTime)</p>
+                    <span class="text-slate-600 dark:text-slate-400 uppercase text-[10px] font-bold block mb-1">Parlor Hours</span>
+                    <p class="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">@FormattingHelpers.FormatTime12h(Model.Branch.OpeningTime) &ndash; @FormattingHelpers.FormatTime12h(Model.Branch.ClosingTime)</p>
                 </div>
                 <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60">
-                    <span class="text-slate-400 uppercase text-[10px] font-bold block mb-1">Direct Phone</span>
-                    <p class="font-semibold text-slate-800 dark:text-slate-200">@(string.IsNullOrWhiteSpace(Model.Branch.PhoneNumber) ? "Direct In-Shop" : Model.Branch.PhoneNumber)</p>
+                    <span class="text-slate-600 dark:text-slate-400 uppercase text-[10px] font-bold block mb-1">Direct Phone</span>
+                    @if (!string.IsNullOrWhiteSpace(telHref))
+                    {
+                        <a href="tel:@telHref" class="font-semibold text-slate-800 dark:text-slate-200 tabular-nums hover:text-amber-800 dark:hover:text-amber-400 transition-colors">@Model.Branch.PhoneNumber</a>
+                    }
+                    else
+                    {
+                        <p class="font-semibold text-slate-800 dark:text-slate-200">In-Shop Reception</p>
+                    }
                 </div>
             </div>
         </article>
@@ -104,7 +108,7 @@
         <!-- Weekly Hours -->
         <article class="card bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm p-6 space-y-4">
             <header>
-                <h3 class="text-lg font-serif font-bold text-slate-900 dark:text-white">Weekly Schedule</h3>
+                <h2 class="text-lg font-serif font-bold text-slate-900 dark:text-white">Weekly Schedule</h2>
                 <p class="text-xs text-amber-800 dark:text-amber-400 font-semibold mt-0.5">
                     @FormattingHelpers.FormatWeeklySchedule(Model.WorkingHours)
                 </p>
@@ -134,7 +138,7 @@
         <!-- Upcoming Days Off -->
         <article class="card bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm p-6 space-y-4">
             <header>
-                <h3 class="text-lg font-serif font-bold text-slate-900 dark:text-white">Upcoming Days Off</h3>
+                <h2 class="text-lg font-serif font-bold text-slate-900 dark:text-white">Upcoming Days Off</h2>
                 <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Dates when @Model.DisplayName is scheduled out of shop.</p>
             </header>
             <div class="space-y-2">

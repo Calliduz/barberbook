@@ -1,6 +1,9 @@
 @model BarberBook.Web.Models.Inventory.AdminPurchasesViewModel
 @{
     ViewData["Title"] = "Buy & Restock Purchases";
+    var branchQuery = Model.SelectedBranchId.HasValue ? $"&branchId={Model.SelectedBranchId.Value}" : "";
+    var branchQueryFirst = Model.SelectedBranchId.HasValue ? $"?branchId={Model.SelectedBranchId.Value}" : "";
+    var selectedBranchName = Model.Branches.FirstOrDefault(b => b.Id == Model.SelectedBranchId)?.Name ?? "All Branches";
 }
 
 <div class="space-y-8">
@@ -37,22 +40,22 @@
 
     <!-- Sub-Navigation Links for Inventory & Purchasing Modules -->
     <nav aria-label="Inventory navigation" class="inline-flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-100 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs font-bold shadow-inner">
-        <a href="/admin/inventory?tab=products" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
+        <a href="/admin/inventory?tab=products@(branchQuery)" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
             Retail Products
         </a>
         <span class="px-3.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 text-slate-950 dark:text-slate-100 shadow-xs border border-slate-200/80 dark:border-slate-700">
             Buy (Purchases)
         </span>
-        <a href="/admin/product-sales" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
+        <a href="/admin/product-sales@(branchQueryFirst)" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
             Sell (Product Sales)
         </a>
-        <a href="/admin/inventory?tab=equipment" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
+        <a href="/admin/inventory?tab=equipment@(branchQuery)" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
             Equipment Assets
         </a>
-        <a href="/admin/equipment/per-barber" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
+        <a href="/admin/equipment/per-barber@(branchQueryFirst)" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
             Equipment per Barber
         </a>
-        <a href="/admin/equipment/quality" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
+        <a href="/admin/equipment/quality@(branchQueryFirst)" class="px-3.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition active:scale-95">
             Quality Monitoring
         </a>
     </nav>
@@ -81,6 +84,24 @@
     <article class="card bg-white/95 dark:bg-slate-900 rounded-2xl border border-amber-900/10 dark:border-slate-800 shadow-sm overflow-hidden p-5 space-y-4">
         <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
             <form method="get" action="/admin/purchases" class="flex flex-wrap items-center gap-3">
+                @if (!Model.IsBranchLocked)
+                {
+                    <div class="flex items-center gap-2">
+                        <label class="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Branch:</label>
+                        <select name="branchId" class="filter-control font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 py-1.5 px-3 text-xs focus:border-amber-500 focus:ring-1 focus:ring-amber-500">
+                            <option value="">All Branches</option>
+                            @foreach (var b in Model.Branches)
+                            {
+                                <option value="@b.Id" selected="@(Model.SelectedBranchId == b.Id)">@b.Name</option>
+                            }
+                        </select>
+                    </div>
+                }
+                else if (Model.SelectedBranchId.HasValue)
+                {
+                    <input type="hidden" name="branchId" value="@Model.SelectedBranchId.Value" />
+                    <span class="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">@selectedBranchName</span>
+                }
                 <div class="flex items-center gap-2">
                     <label class="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">From:</label>
                     <input type="date" name="startDate" value="@Model.StartDate"
@@ -94,7 +115,7 @@
                 <button type="submit" class="py-2 px-4 rounded-xl text-xs font-bold bg-slate-900 dark:bg-slate-800 text-white hover:bg-slate-800 dark:hover:bg-slate-700 transition shadow-xs active:scale-95">
                     Filter
                 </button>
-                @if (!string.IsNullOrEmpty(Model.StartDate) || !string.IsNullOrEmpty(Model.EndDate))
+                @if (!string.IsNullOrEmpty(Model.StartDate) || !string.IsNullOrEmpty(Model.EndDate) || (!Model.IsBranchLocked && Model.SelectedBranchId.HasValue))
                 {
                     <a href="/admin/purchases" class="text-xs font-bold text-amber-700 dark:text-amber-400 hover:text-amber-800 underline active:scale-95">Clear</a>
                 }
@@ -115,6 +136,7 @@
                     <thead class="bg-slate-50/90 dark:bg-slate-850 text-[11px] uppercase font-bold tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
                         <tr>
                             <th class="py-3 px-4">Order Date</th>
+                            <th class="py-3 px-4">Branch</th>
                             <th class="py-3 px-4">Supplier</th>
                             <th class="py-3 px-4 text-center">Items Count</th>
                             <th class="py-3 px-4 text-right">Total Cost (₱)</th>
@@ -129,6 +151,9 @@
                             <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition">
                                 <td class="py-3 px-4 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
                                     @p.PurchasedAt
+                                </td>
+                                <td class="py-3 px-4 text-xs">
+                                    <span class="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium whitespace-nowrap">@(p.BranchName ?? "Shared")</span>
                                 </td>
                                 <td class="py-3 px-4 font-bold text-slate-900 dark:text-slate-100">
                                     @p.SupplierName
@@ -156,7 +181,7 @@
                             </tr>
                             <!-- Line Items Row -->
                             <tr id="purchase-details-@p.Id" class="hidden bg-slate-50/90 dark:bg-slate-850/60 border-b border-slate-200 dark:border-slate-800">
-                                <td colspan="7" class="p-4">
+                                <td colspan="8" class="p-4">
                                     <div class="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
                                         <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">Order Items Breakdown</h4>
                                         <table class="w-full text-xs text-left">
@@ -209,7 +234,23 @@
         <form id="purchaseForm" onsubmit="submitPurchase(event)" class="modal-body overflow-y-auto flex-1 space-y-4 py-2">
             @Html.AntiForgeryToken()
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div class="min-w-0">
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">Receiving Branch *</label>
+                    <select id="pBranchId" required class="modal-input font-medium w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm focus:border-amber-500 focus:ring-1 focus:ring-amber-500">
+                        @if (Model.IsBranchLocked && Model.SelectedBranchId.HasValue)
+                        {
+                            <option value="@Model.SelectedBranchId.Value" selected>@selectedBranchName</option>
+                        }
+                        else
+                        {
+                            @foreach (var b in Model.Branches)
+                            {
+                                <option value="@b.Id" selected="@(Model.SelectedBranchId == b.Id)">@b.Name</option>
+                            }
+                        }
+                    </select>
+                </div>
                 <div class="min-w-0">
                     <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">Supplier Name *</label>
                     <input type="text" id="pSupplierName" required placeholder="e.g. Wahl Direct Dist., Reuzel PH"
@@ -268,14 +309,15 @@
     </div>
 </dialog>
 
+<script id="activeProductsData" type="application/json">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.ActiveProducts.Select(p => new {
+    id = p.Id,
+    name = p.Name,
+    sku = p.Sku,
+    cost = p.CostPrice,
+    unit = p.Unit
+})))</script>
 <script>
-    const activeProducts = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.ActiveProducts.Select(p => new {
-        id = p.Id,
-        name = p.Name,
-        sku = p.Sku,
-        cost = p.CostPrice,
-        unit = p.Unit
-    })));
+    const activeProducts = JSON.parse(document.getElementById('activeProductsData')?.textContent || '[]');
 
     let purchaseLines = [];
 
@@ -306,12 +348,22 @@
 
     // Modern light-dismiss & cancel listeners
     const purchaseDialog = document.getElementById('purchaseModal');
-    if (purchaseDialog) {
+    if (purchaseDialog && !('closedBy' in HTMLDialogElement.prototype)) {
         purchaseDialog.addEventListener('click', (e) => {
-            if (e.target === purchaseDialog) {
+            if (e.target !== purchaseDialog) return;
+            const rect = purchaseDialog.getBoundingClientRect();
+            const isDialogContent = (
+                rect.top <= e.clientY &&
+                e.clientY <= rect.top + rect.height &&
+                rect.left <= e.clientX &&
+                e.clientX <= rect.left + rect.width
+            );
+            if (!isDialogContent) {
                 closePurchaseModal();
             }
         });
+    }
+    if (purchaseDialog) {
         purchaseDialog.addEventListener('cancel', (e) => {
             e.preventDefault();
             closePurchaseModal();
@@ -427,157 +479,9 @@
             return;
         }
 
+        const branchVal = document.getElementById('pBranchId')?.value;
         const payload = {
-            supplierName: supplier,
-            purchasedAt: document.getElementById('pPurchasedAt').value || null,
-            notes: document.getElementById('pNotes').value.trim() || null,
-            updateCostPrice: document.getElementById('pUpdateCostPrice').checked,
-            items: validItems.map(l => ({
-                productId: l.productId,
-                quantity: l.quantity,
-                unitCost: l.unitCost
-            }))
-        };
-
-        const btn = document.getElementById('pSubmitBtn');
-        btn.disabled = true;
-        btn.textContent = 'Saving...';
-
-        try {
-            const resp = await fetch('/admin/purchases', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]')?.value || ''
-                },
-                body: JSON.stringify(payload)
-            });
-
-            if (resp.ok) {
-                window.location.reload();
-            } else {
-                const data = await resp.json();
-                errDiv.textContent = data.error || 'Failed to record purchase.';
-                errDiv.classList.remove('hidden');
-            }
-        } catch (err) {
-            errDiv.textContent = 'Network or server error while recording purchase.';
-            errDiv.classList.remove('hidden');
-        } finally {
-            btn.disabled = false;
-            btn.textContent = 'Record Purchase';
-        }
-    }
-
-    function showPurchaseItems(id) {
-        const row = document.getElementById(`purchase-details-${id}`);
-        if (row) {
-            row.classList.toggle('hidden');
-        }
-    }
-</script>
-        purchaseLines.push({
-            productId: defaultProduct.id,
-            quantity: 1,
-            unitCost: defaultProduct.cost
-        });
-
-        renderPurchaseLines();
-    }
-
-    function removePurchaseLine(index) {
-        if (purchaseLines.length <= 1) return;
-        purchaseLines.splice(index, 1);
-        renderPurchaseLines();
-    }
-
-    function onProductSelected(index, selectElem) {
-        const pId = parseInt(selectElem.value);
-        const prod = activeProducts.find(p => p.id === pId);
-        if (prod) {
-            purchaseLines[index].productId = pId;
-            purchaseLines[index].unitCost = prod.cost;
-            const costInput = document.getElementById(`pCost_${index}`);
-            if (costInput) costInput.value = prod.cost;
-            calculateTotal();
-        }
-    }
-
-    function onQtyChanged(index, val) {
-        purchaseLines[index].quantity = parseInt(val) || 0;
-        calculateTotal();
-    }
-
-    function onCostChanged(index, val) {
-        purchaseLines[index].unitCost = parseFloat(val) || 0;
-        calculateTotal();
-    }
-
-    function renderPurchaseLines() {
-        const container = document.getElementById('purchaseLinesContainer');
-        container.innerHTML = '';
-
-        purchaseLines.forEach((line, i) => {
-            const row = document.createElement('div');
-            row.className = 'flex items-center gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200';
-
-            let optionsHtml = '';
-            activeProducts.forEach(p => {
-                optionsHtml += `<option value="${p.id}" ${p.id === line.productId ? 'selected' : ''}>${p.name} (${p.sku})</option>`;
-            });
-
-            row.innerHTML = `
-                <div class="flex-1 min-w-0">
-                    <select onchange="onProductSelected(${i}, this)" class="modal-input font-medium text-xs py-1.5">
-                        ${optionsHtml}
-                    </select>
-                </div>
-                <div class="w-20 shrink-0">
-                    <input type="number" min="1" value="${line.quantity}" oninput="onQtyChanged(${i}, this.value)"
-                           placeholder="Qty" class="modal-input font-bold text-xs py-1.5 text-center" />
-                </div>
-                <div class="w-28 shrink-0">
-                    <input type="number" step="0.01" min="0" id="pCost_${i}" value="${line.unitCost}" oninput="onCostChanged(${i}, this.value)"
-                           placeholder="Cost ₱" class="modal-input font-mono text-xs py-1.5 text-right font-semibold" />
-                </div>
-                <div class="shrink-0">
-                    <button type="button" onclick="removePurchaseLine(${i})" class="text-rose-500 hover:text-rose-700 p-1 font-bold text-sm" title="Remove">&times;</button>
-                </div>
-            `;
-            container.appendChild(row);
-        });
-
-        calculateTotal();
-    }
-
-    function calculateTotal() {
-        let total = 0;
-        purchaseLines.forEach(l => {
-            total += (l.quantity || 0) * (l.unitCost || 0);
-        });
-        document.getElementById('pTotalCostDisplay').textContent = `₱${total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    }
-
-    async function submitPurchase(e) {
-        e.preventDefault();
-        const errDiv = document.getElementById('purchaseError');
-        errDiv.classList.add('hidden');
-
-        const supplier = document.getElementById('pSupplierName').value.trim();
-        if (!supplier) {
-            errDiv.textContent = 'Supplier name is required.';
-            errDiv.classList.remove('hidden');
-            return;
-        }
-
-        const validItems = purchaseLines.filter(l => l.quantity > 0 && l.productId > 0);
-        if (validItems.length === 0) {
-            errDiv.textContent = 'Please specify at least one valid item with quantity > 0.';
-            errDiv.classList.remove('hidden');
-            return;
-        }
-
-        const payload = {
+            branchId: branchVal ? parseInt(branchVal, 10) : null,
             supplierName: supplier,
             purchasedAt: document.getElementById('pPurchasedAt').value || null,
             notes: document.getElementById('pNotes').value.trim() || null,

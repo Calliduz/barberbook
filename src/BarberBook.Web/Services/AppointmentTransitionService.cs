@@ -79,10 +79,24 @@ public class AppointmentTransitionService : IAppointmentTransitionService
         // 3. Role and ownership authorization check (§9 Transition Table)
         bool isActorAuthorized = false;
 
-        if (string.Equals(actor.Role, "Admin", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(actor.Role, "Admin", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(actor.Role, "Owner", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(actor.Role, "Manager", StringComparison.OrdinalIgnoreCase))
         {
-            // Admin can confirm, reject, complete, cancel, or mark no-show any appointment.
-            // Admin cannot reschedule a customer's appointment (customer-only).
+            if (string.Equals(actor.Role, "Manager", StringComparison.OrdinalIgnoreCase))
+            {
+                var apptBranchId = appointment.BranchId
+                    ?? (await _dbContext.Barbers.AsNoTracking()
+                        .FirstOrDefaultAsync(b => b.Id == appointment.BarberId, cancellationToken))?.BranchId;
+                if (!actor.BranchId.HasValue || apptBranchId != actor.BranchId.Value)
+                {
+                    return AppointmentTransitionResult.Forbidden(
+                        "Branch managers can only manage appointments within their assigned branch.");
+                }
+            }
+
+            // Management roles can confirm, reject, complete, cancel, or mark no-show appointments.
+            // Management cannot reschedule a customer's appointment (customer-only).
             if (toStatus == AppointmentStatus.Confirmed ||
                 toStatus == AppointmentStatus.Rejected ||
                 toStatus == AppointmentStatus.Completed ||

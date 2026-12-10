@@ -152,11 +152,11 @@
             <div class="flex flex-wrap items-center gap-4 text-xs font-bold">
                 <div class="flex items-center gap-1.5">
                     <span class="w-3.5 h-3.5 rounded bg-amber-500 inline-block shadow-2xs"></span>
-                    <span class="text-slate-800">✂ Cuts & Services</span>
+                    <span class="text-slate-800">Cuts &amp; Services</span>
                 </div>
                 <div class="flex items-center gap-1.5">
                     <span class="w-3.5 h-3.5 rounded bg-emerald-500 inline-block shadow-2xs"></span>
-                    <span class="text-slate-800">🧴 Grooming Products</span>
+                    <span class="text-slate-800">Grooming Products</span>
                 </div>
                 <a href="/admin/reports?tab=monthly" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 transition flex items-center gap-1">
                     <span>Full Journal</span>
@@ -210,12 +210,12 @@
                                     <div class="bg-slate-900 text-white text-[11px] rounded-xl px-3 py-2 shadow-xl border border-slate-700 space-y-1">
                                         <div class="font-bold border-b border-slate-700 pb-1 text-slate-300">@pt.DateLabel (@pt.DayName)</div>
                                         <div class="flex items-center justify-between gap-3 text-amber-300">
-                                            <span>✂ Cuts Sales:</span>
+                                            <span>Cuts Sales:</span>
                                             <span class="font-bold font-mono">@pt.FormattedServiceSales</span>
                                         </div>
                                         <div class="text-[10px] text-slate-400 pl-4">@pt.CompletedCutsCount completed cuts</div>
                                         <div class="flex items-center justify-between gap-3 text-emerald-300">
-                                            <span>🧴 Products:</span>
+                                            <span>Products:</span>
                                             <span class="font-bold font-mono">@pt.FormattedProductSales</span>
                                         </div>
                                         <div class="text-[10px] text-slate-400 pl-4">@pt.ProductItemsSold unit(s) sold</div>
@@ -252,8 +252,8 @@
                         <div class="bg-emerald-500 h-full transition-all" style="width: @prodSharePct%;" title="Products: @prodSharePct%"></div>
                     </div>
                     <div class="flex justify-between text-[11px] font-bold text-slate-500">
-                        <span class="text-amber-800">✂ Cuts @cutsSharePct%</span>
-                        <span class="text-emerald-800">🧴 Products @prodSharePct%</span>
+                        <span class="text-amber-800">Cuts @cutsSharePct%</span>
+                        <span class="text-emerald-800">Products @prodSharePct%</span>
                     </div>
                 </div>
 
@@ -666,8 +666,8 @@
                         <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.253 3v12a2.25 2.25 0 002.25 2.25h13.5A2.25 2.25 0 0021 18V7.5A2.25 2.25 0 0018.75 5.25H5.25A2.25 2.25 0 003 7.5v12" /></svg>
                         <span>Full Schedule</span>
                     </a>
-                    <a href="/admin/reports" class="p-3 rounded-xl bg-slate-50 hover:bg-amber-500 hover:text-slate-950 text-slate-700 border border-slate-200 transition text-center flex flex-col items-center gap-1.5 shadow-2xs">
-                        <svg class="w-4 h-4 text-purple-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" /></svg>
+                    <a href="/admin/reports" class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-amber-500 hover:text-slate-950 dark:hover:bg-amber-500 dark:hover:text-slate-950 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 active:scale-95 transition text-center flex flex-col items-center gap-1.5 shadow-2xs">
+                        <svg class="w-4 h-4 text-amber-600 dark:text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" /></svg>
                         <span>Sales Report</span>
                     </a>
                 </div>

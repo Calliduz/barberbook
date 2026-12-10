@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 namespace BarberBook.Web.Areas.Admin.Controllers;
 
 [Area("Admin")]
-[Authorize(Roles = "Admin")]
+[Authorize(Roles = AppRoles.Management)]
 public class ServicesController : Controller
 {
     private readonly BarberBookDbContext _dbContext;
@@ -33,6 +33,7 @@ public class ServicesController : Controller
     public async Task<IActionResult> Index(
         [FromQuery] string? q = null,
         [FromQuery] string status = "all",
+        [FromQuery] string? category = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 10)
     {
@@ -53,36 +54,48 @@ public class ServicesController : Controller
             query = query.Where(s => !s.IsActive);
         }
 
+        // Category filter
+        if (!string.IsNullOrWhiteSpace(category))
+        {
+            var cat = category.Trim().ToLower();
+            query = query.Where(s => s.Category.ToLower() == cat);
+        }
+
         // Search filter
         if (!string.IsNullOrWhiteSpace(q))
         {
             var search = q.Trim().ToLower();
             query = query.Where(s =>
                 s.Name.ToLower().Contains(search) ||
+                s.Category.ToLower().Contains(search) ||
                 (s.Description != null && s.Description.ToLower().Contains(search)));
         }
 
         var totalCount = await query.CountAsync();
 
         var rawServices = await query
-            .OrderBy(s => s.Name)
+            .OrderBy(s => s.Category)
+            .ThenBy(s => s.Name)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync();
 
         var serviceIds = rawServices.Select(s => s.Id).ToList();
-        var completedCounts = (await _dbContext.Appointments
-            .AsNoTracking()
-            .Where(a => serviceIds.Contains(a.ServiceId) && a.Status == AppointmentStatus.Completed)
-            .Select(a => a.ServiceId)
-            .ToListAsync())
-            .GroupBy(id => id)
-            .ToDictionary(g => g.Key, g => g.Count());
+        var completedCounts = serviceIds.Count > 0
+            ? (await _dbContext.Appointments
+                .AsNoTracking()
+                .Where(a => serviceIds.Contains(a.ServiceId) && a.Status == AppointmentStatus.Completed)
+                .Select(a => a.ServiceId)
+                .ToListAsync())
+                .GroupBy(id => id)
+                .ToDictionary(g => g.Key, g => g.Count())
+            : new Dictionary<int, int>();
 
         var services = rawServices.Select(s => new AdminServiceItemDto
         {
             Id = s.Id,
             Name = s.Name,
+            Category = s.Category,
             Description = s.Description,
             Price = s.Price,
             DurationMinutes = s.DurationMinutes,
@@ -90,14 +103,38 @@ public class ServicesController : Controller
             CompletedBookingsCount = completedCounts.TryGetValue(s.Id, out var cnt) ? cnt : 0
         }).ToList();
 
+        var dbCategories = (await _dbContext.Services
+            .AsNoTracking()
+            .Select(s => s.Category)
+            .ToListAsync())
+            .Distinct()
+            .ToList();
+        var defaultCategories = new[] { "Hair", "Grooming", "Color", "Spa & Massage" };
+        var allCategories = defaultCategories
+            .Concat(dbCategories)
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(c => c)
+            .ToList();
+
+        var activePrices = await _dbContext.Services.AsNoTracking().Where(s => s.IsActive).Select(s => s.Price).ToListAsync();
+        var totalActive = activePrices.Count;
+        var totalCompletedBookings = await _dbContext.Appointments.CountAsync(a => a.Status == AppointmentStatus.Completed);
+        var averagePrice = activePrices.Count > 0 ? activePrices.Average() : 0m;
+
         var viewModel = new ServiceListViewModel
         {
             Items = services,
             TotalCount = totalCount,
+            TotalActiveCount = totalActive,
+            TotalCompletedBookingsCount = totalCompletedBookings,
+            AveragePrice = averagePrice,
             Page = page,
             PageSize = pageSize,
             SearchQuery = q,
-            StatusFilter = status
+            StatusFilter = status,
+            CategoryFilter = category,
+            Categories = allCategories
         };
 
         if (IsJsonRequest())
@@ -130,6 +167,7 @@ public class ServicesController : Controller
         {
             Id = service.Id,
             Name = service.Name,
+            Category = service.Category,
             Description = service.Description,
             Price = service.Price,
             DurationMinutes = service.DurationMinutes,
@@ -178,6 +216,7 @@ public class ServicesController : Controller
         var service = new Service
         {
             Name = request.Name.Trim(),
+            Category = string.IsNullOrWhiteSpace(request.Category) ? "Hair" : request.Category.Trim(),
             Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
             Price = request.Price,
             DurationMinutes = request.DurationMinutes,
@@ -191,6 +230,7 @@ public class ServicesController : Controller
         {
             Id = service.Id,
             Name = service.Name,
+            Category = service.Category,
             Description = service.Description,
             Price = service.Price,
             DurationMinutes = service.DurationMinutes,
@@ -247,6 +287,7 @@ public class ServicesController : Controller
 
         // 3. Update Service properties (BR-14: price changes do NOT affect historical appointment snapshots)
         service.Name = request.Name.Trim();
+        service.Category = string.IsNullOrWhiteSpace(request.Category) ? "Hair" : request.Category.Trim();
         service.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
         service.Price = request.Price;
         service.DurationMinutes = request.DurationMinutes;
@@ -257,6 +298,7 @@ public class ServicesController : Controller
         {
             Id = service.Id,
             Name = service.Name,
+            Category = service.Category,
             Description = service.Description,
             Price = service.Price,
             DurationMinutes = service.DurationMinutes,

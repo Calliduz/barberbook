@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 using NodaTime;
 
 namespace BarberBook.Web.Controllers;
@@ -311,7 +312,7 @@ public class AccountController : Controller
     [Authorize]
     [Route("Account/Me")]
     [Route("api/auth/me")]
-    public async Task<IActionResult> Me()
+    public async Task<IActionResult> Me([FromServices] BarberBook.Data.BarberBookDbContext? dbContext = null)
     {
         var userId = User.GetUserId();
         if (!userId.HasValue)
@@ -319,11 +320,16 @@ public class AccountController : Controller
             return Unauthorized(new ApiErrorResponse("UNAUTHORIZED", "Not authenticated."));
         }
 
-        var user = await _userManager.FindByIdAsync(userId.Value.ToString());
+        var user = await _userManager.Users
+            .FirstOrDefaultAsync(u => u.Id == userId.Value);
         if (user == null || !user.IsActive)
         {
             await _signInManager.SignOutAsync();
             return Unauthorized(new ApiErrorResponse("UNAUTHORIZED", "User not found or inactive."));
+        }
+        if (user.BranchId.HasValue && dbContext != null)
+        {
+            user.Branch = await dbContext.Branches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == user.BranchId.Value);
         }
 
         return Ok(ToDto(user));
@@ -441,8 +447,8 @@ public class AccountController : Controller
         {
             var cleanUrl = returnUrl.Trim().ToLowerInvariant();
 
-            // Guard: Admin should not be redirected to customer-only pages (e.g. /book, /my-appointments)
-            if (role == UserRole.Admin)
+            // Guard: Management (Owner/Admin/Manager) should not be redirected to customer-only pages (e.g. /book, /my-appointments)
+            if (role == UserRole.Admin || role == UserRole.Owner || role == UserRole.Manager)
             {
                 if (cleanUrl.StartsWith("/admin"))
                 {
@@ -474,7 +480,9 @@ public class AccountController : Controller
 
         return role switch
         {
+            UserRole.Owner => "/admin",
             UserRole.Admin => "/admin",
+            UserRole.Manager => "/admin",
             UserRole.Barber => "/barber",
             _ => "/"
         };
@@ -496,11 +504,13 @@ public class AccountController : Controller
             FullName = user.FullName,
             Phone = user.PhoneNumber,
             Role = user.Role.ToString().ToLowerInvariant(),
+            BranchId = user.BranchId,
+            BranchName = user.Branch?.Name,
             IsActive = user.IsActive
         };
     }
 
-    // DEV / ACADEMIC DEMO TOOLKIT (SBIT-3D Oral Defense)
+    // Development Test Harness (quick-login & reset-demo-data)
     [HttpPost("api/dev/quick-login")]
     [AllowAnonymous]
     [IgnoreAntiforgeryToken]
@@ -515,6 +525,8 @@ public class AccountController : Controller
         string targetEmail = roleStr switch
         {
             "barber" => "ramon@barberbook.local",
+            "owner" => "owner@barberbook.local",
+            "manager" => "manager.manila@barberbook.local",
             "admin" => "admin@barberbook.local",
             _ => "juan@barberbook.local"
         };
@@ -551,6 +563,8 @@ public class AccountController : Controller
         string targetEmail = roleStr switch
         {
             "barber" => "ramon@barberbook.local",
+            "owner" => "owner@barberbook.local",
+            "manager" => "manager.manila@barberbook.local",
             "admin" => "admin@barberbook.local",
             _ => "juan@barberbook.local"
         };
